@@ -1,0 +1,6 @@
+agent_email,loan_number,customer_name,product,bucket,dpd,overdue_amount,emi_amount,address,phone,sf_record_id
+agent.one@example.com,HFCL/TW/2026/00891,Ramesh Kumar,Two-Wheeler Loan,Bucket 2,42,4500,2250,"Kothrud, Pune",+91 ·····4471,
+agent.one@example.com,HFCL/PL/2026/01301,Ashwini More,Personal Loan,Bucket 2,45,13500,6750,"Karve Nagar, Pune",+91 ·····2093,
+agent.one@example.com,HFCL/UC/2026/00611,Ganesh Pawar,Used Car Loan,Bucket 2,33,15800,7900,"Warje, Pune",+91 ·····8810,
+agent.two@example.com,HFCL/PL/2026/01204,Sunita Devi,Personal Loan,Bucket 3,68,27000,9000,"Aliganj, Lucknow",+91 ·····5502,
+agent.two@example.com,HFCL/BL/2026/00344,Verma Traders,Business Loan,Bucket 3,81,124000,31000,"Hazratganj, Lucknow",+91 ·····7734,

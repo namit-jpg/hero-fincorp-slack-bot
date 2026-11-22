@@ -1,0 +1,11 @@
+{
+  "apps": {
+    "E095QSY1H8R": {
+      "app_id": "A0BS1FE5HT9",
+      "enterprise_id": "E095QSY1H8R",
+      "team_domain": "warpdrivegridsandbox",
+      "team_id": "E095QSY1H8R"
+    }
+  },
+  "default": "warpdrivegridsandbox"
+}
