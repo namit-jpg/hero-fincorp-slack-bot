@@ -26,6 +26,19 @@ async function respond(responseUrl: string | undefined, body: { text: string; bl
   }).catch((err) => console.warn("response_url failed", errorMessage(err)));
 }
 
+/** Plain-language result of a checkpoint run from Home or /hfc. */
+export function checkpointSummary(name: string, res: { agentsNudged: number; managersNotified: number }): string {
+  const label = name === "day_start" ? "Morning visit lists" : name === "nudge_18:00" ? "End-of-day reminder (18:00)" : `${name.replace("nudge_", "")} reminder`;
+  if (!res.agentsNudged && !res.managersNotified) {
+    return name === "day_start"
+      ? `✅ *${label}:* nothing to send — no field visits are allocated for today yet.`
+      : `✅ *${label}:* nobody needed a reminder — every associate has logged their visits, or no visits are allocated for today.`;
+  }
+  const a = `${res.agentsNudged} field collection associate${res.agentsNudged === 1 ? "" : "s"}`;
+  const m = `${res.managersNotified} manager${res.managersNotified === 1 ? "" : "s"}`;
+  return name === "day_start" ? `✅ *${label}:* sent to ${a}.` : `✅ *${label}:* reminded ${a}; told ${m}.`;
+}
+
 export function helpText(): string {
   const cfg = getConfig();
   const c = cfg.slack.slashCommand;
@@ -135,7 +148,7 @@ export const handleCommand = internalAction({
         case "nudge": {
           const name = rest[0] === "day_start" ? "day_start" : `nudge_${rest[0] ?? ""}`;
           const res: { agentsNudged: number; managersNotified: number } = await ctx.runAction(internal.collections.actions.runCheckpoint, { name, dayKey: today() });
-          return respond(responseUrl, { text: `Ran ${name}: ${res.agentsNudged} agents nudged, ${res.managersNotified} managers notified.` });
+          return respond(responseUrl, { text: checkpointSummary(name, res) });
         }
         default:
           return respond(responseUrl, { text: helpText() });
@@ -185,7 +198,7 @@ export const handleBlockAction = internalAction({
       case ADMIN.checkpoint: {
         if (!isAdmin || !value) return;
         const res: { agentsNudged: number; managersNotified: number } = await ctx.runAction(internal.collections.actions.runCheckpoint, { name: value, dayKey: today() });
-        await slack.postMessage(userId, `Ran ${value}: ${res.agentsNudged} agents, ${res.managersNotified} managers notified.`);
+        await slack.postMessage(userId, checkpointSummary(value, res).replace(/\*/g, ""), [{ type: "section", text: { type: "mrkdwn", text: checkpointSummary(value, res) } }]);
         return;
       }
       case ADMIN.health: {

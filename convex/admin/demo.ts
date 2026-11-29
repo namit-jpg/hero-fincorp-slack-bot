@@ -337,3 +337,50 @@ export const seed = internalAction({
     return log;
   },
 });
+
+/**
+ * Allocates the demo visits to the presenter for each given day (e.g. today and
+ * tomorrow) without resetting anything else, plus one missed visit for Ganesh
+ * Pawar on the day before the first of them so the repeat-miss alert can be shown.
+ *   npx convex run admin/demo:allocateDays '{"presenterSlackId":"U…","days":["2026-11-29","2026-11-30"]}'
+ */
+export const allocateDays = internalAction({
+  args: { presenterSlackId: v.string(), days: v.array(v.string()) },
+  handler: async (ctx, { presenterSlackId, days }) => {
+    const log: string[] = [];
+    const sorted = [...days].sort();
+    for (const day of sorted) {
+      await ctx.runMutation(internal.collections.model.upsertAllocation, {
+        dayKey: day,
+        source: "upload",
+        rows: VISITS.map((visit) => ({ ...visit, agentSlackId: presenterSlackId, externalKey: visit.loanNumber })),
+      });
+      log.push(`Allocated ${VISITS.length} visits for ${day}`);
+    }
+    const ganesh = VISITS.find((x) => x.customerName === "Ganesh Pawar")!;
+    const before = addDays(sorted[0], -1);
+    const prior = await ctx.runQuery(internal.collections.model.priorMisses, { externalKey: ganesh.loanNumber, beforeDay: sorted[0] });
+    if (!prior.length) {
+      await ctx.runMutation(internal.collections.model.insertHistoricVisit, {
+        visit: {
+          ...ganesh,
+          dayKey: before,
+          agentSlackId: presenterSlackId,
+          source: "upload",
+          externalKey: ganesh.loanNumber,
+          status: "logged",
+          outcome: "NOT_AVAILABLE",
+          outcomeDetails: { revisitDate: sorted[0], remarks: "Shop shutter down at 11:30. Neighbour says he is travelling for a few days." },
+          loggedAt: Date.now() - 24 * 3600_000,
+        },
+      });
+      log.push(`Added a missed visit for ${ganesh.customerName} on ${before}`);
+    } else log.push(`${ganesh.customerName} already has an earlier missed visit`);
+    if (sorted.includes(today())) {
+      await ctx.runAction(internal.collections.actions.sendDayCard, { agentSlackId: presenterSlackId, dayKey: today(), repost: true, intro: "Here is your visit list for today." });
+    }
+    await ctx.runAction(internal.slack.home.publish, { slackUserId: presenterSlackId });
+    console.log(log.join("\n"));
+    return log;
+  },
+});

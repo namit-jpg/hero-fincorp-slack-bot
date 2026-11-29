@@ -30,6 +30,13 @@ First time on this laptop? Do **[SETUP-NEW-LAPTOP.md](SETUP-NEW-LAPTOP.md)** fir
 
 Re-run `npm run demo:seed` any time to start over. It deletes every message the demo posted and resubmits the approvals.
 
+To add visits for extra days **without** resetting anything (no messages deleted, approvals untouched), for example today and tomorrow:
+```bash
+npx convex run admin/demo:allocateDays '{"presenterSlackId":"U09S0DD7M16","days":["2026-11-29","2026-11-30"]}'
+```
+
+**One presenter, several roles.** At the top of the Home tab, admins get a *Viewing as* dropdown: *Everything (presenter view)*, *Field collection associate*, *Collections manager*, *Credit approver* or *Showroom credit executive (KYC)*. Switch it before each part of the script so the screen shows only that person's work.
+
 ---
 
 ## Script

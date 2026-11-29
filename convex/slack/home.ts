@@ -19,6 +19,18 @@ import { esc } from "../lib/slackApi";
 import { dayKey, formatDate, formatDateTime, inr, localParts } from "../lib/time";
 
 export const ADMIN = { health: "adm_health", whoami: "adm_whoami", checkpoint: "adm_checkpoint" } as const;
+export const HOME = { view: "home_view" } as const;
+
+/** "View as" personas for presenters/admins, so one person can show each role cleanly. */
+export const VIEWS = {
+  all: { label: "Everything (presenter view)", sections: ["visits", "approvals", "team", "kyc", "admin"] },
+  associate: { label: "Field collection associate", sections: ["visits"] },
+  manager: { label: "Collections manager", sections: ["team"] },
+  approver: { label: "Credit approver", sections: ["approvals"] },
+  kyc: { label: "Showroom credit executive (KYC)", sections: ["kyc"] },
+} as const;
+export type View = keyof typeof VIEWS;
+type Section = "visits" | "approvals" | "team" | "kyc" | "admin";
 
 const txt = (text: string) => ({ type: "plain_text" as const, text, emoji: true });
 const md = (text: string) => ({ type: "mrkdwn" as const, text });
@@ -85,6 +97,9 @@ export const publish = internalAction({
     const weekday = WEEKDAYS[new Date(`${today}T00:00:00Z`).getUTCDay()];
     const isAdmin = cfg.slack.adminIds.includes(slackUserId);
     const isDefaultManager = cfg.slack.managerIds.includes(slackUserId);
+    const viewRow = isAdmin ? await ctx.runQuery(internal.core.store.kvGet, { key: `home.view:${slackUserId}` }) : null;
+    const view: View = isAdmin && typeof viewRow?.value === "string" && viewRow.value in VIEWS ? (viewRow.value as View) : "all";
+    const show = (s: Section) => (VIEWS[view].sections as readonly string[]).includes(s);
 
     // ---- Data for this person ----
     let visits: Doc<"visits">[] = [];
@@ -113,11 +128,19 @@ export const publish = internalAction({
       { type: "header", text: txt(`${cfg.appName}`) },
       { type: "section", text: md(`👋 *${greeting}, <@${slackUserId}>.* Here is your ${weekday}, ${formatDate(today)}.`) },
     ];
+    if (isAdmin) {
+      const opt = (k: View) => ({ text: txt(VIEWS[k].label), value: k });
+      blocks.push({
+        type: "section",
+        text: md("*Viewing as*"),
+        accessory: { type: "static_select", action_id: HOME.view, options: (Object.keys(VIEWS) as View[]).map(opt), initial_option: opt(view) },
+      });
+    }
     const glance: string[] = [];
-    if (mine) glance.push(`*Your visits*\n${mine.logged} of ${mine.assigned} logged`);
-    if (mine && (mine.collected || mine.promised)) glance.push(`*Collected · promised*\n${inr(mine.collected)} · ${inr(mine.promised)}`);
-    if (cfg.approvals.enabled && (pending.length || isManager)) glance.push(`*Credit requests waiting*\n${pending.length}`);
-    if (isManager && teamRows.length) {
+    if (mine && show("visits")) glance.push(`*Your visits*\n${mine.logged} of ${mine.assigned} logged`);
+    if (mine && show("visits") && (mine.collected || mine.promised)) glance.push(`*Collected · promised*\n${inr(mine.collected)} · ${inr(mine.promised)}`);
+    if (cfg.approvals.enabled && show("approvals") && (pending.length || isManager)) glance.push(`*Credit requests waiting*\n${pending.length}`);
+    if (isManager && show("team") && teamRows.length) {
       const started = teamRows.filter((r) => r.startedAt).length;
       glance.push(`*Team started*\n${started} of ${teamRows.length}`);
       glance.push(`*Team collected today*\n${inr(teamRows.reduce((s, r) => s + r.collected, 0))}`);
@@ -126,7 +149,10 @@ export const publish = internalAction({
     blocks.push({ type: "divider" });
 
     // ---- Field collection: your visits ----
-    if (mine) {
+    if (!mine && view === "associate") {
+      blocks.push(...sectionHeader("🗺️  Your visits today"), { type: "section", text: md("No visits are allocated to you today.") }, { type: "divider" });
+    }
+    if (mine && show("visits")) {
       const started = day?.startedAt
         ? `✅ Day started at *${timeOf(day.startedAt, offset)}* — your manager can see it.`
         : "Press *Start my day* when you set out. Your manager is told the time.";
@@ -138,14 +164,17 @@ export const publish = internalAction({
     }
 
     // ---- Credit deviation approvals ----
-    if (pending.length) {
+    if (!pending.length && view === "approver") {
+      blocks.push(...sectionHeader("📝  Credit requests waiting for you"), { type: "section", text: md("Nothing is waiting for your decision right now.") }, { type: "divider" });
+    }
+    if (pending.length && show("approvals")) {
       blocks.push(...sectionHeader(`📝  Credit requests waiting for you (${pending.length})`, "Read the reason and documents, chat with the associate if you need to, then decide. Every decision is saved in Salesforce under your name."));
       blocks.push(...approvalRows(pending, offset));
       blocks.push({ type: "divider" });
     }
 
     // ---- Manager: team and latest results ----
-    if (isManager) {
+    if (isManager && show("team")) {
       const team = teamBlocks(today, teamRows, offset);
       team[0] = { type: "header", text: txt("👥  Your team today") };
       blocks.push(...team);
@@ -162,7 +191,7 @@ export const publish = internalAction({
     }
 
     // ---- KYC with Agentforce ----
-    if (agentEnabled()) {
+    if (agentEnabled() && show("kyc")) {
       blocks.push(...sectionHeader("🤖  KYC with Agentforce"));
       blocks.push({
         type: "section",
@@ -172,7 +201,7 @@ export const publish = internalAction({
     }
 
     // ---- Admin ----
-    if (isAdmin) {
+    if (isAdmin && show("admin")) {
       const lastPoll = await ctx.runQuery(internal.core.store.kvGet, { key: "approvals.lastPoll" });
       const lp = lastPoll?.value as any;
       blocks.push(
@@ -184,7 +213,7 @@ export const publish = internalAction({
               [
                 `Environment *${esc(cfg.environmentLabel)}* · Salesforce *${cfg.salesforce.mode}*`,
                 `Collections ${cfg.collections.enabled ? `on (allocation from ${cfg.collections.source})` : "off"} · Approvals ${cfg.approvals.enabled ? "on" : "off"}`,
-                lp ? `Last approvals check ${formatDateTime(lp.at, offset)} — ${lp.error ? "did not complete; it retries every minute" : `${lp.pending} waiting, ${lp.routed} sent, ${lp.closed} closed`}` : "Approvals not checked yet.",
+                lp ? `Last approvals check ${formatDateTime(lp.at, offset)} — ${lp.error ? "did not complete; it retries every minute" : `${lp.pending ? `${lp.pending} new request${lp.pending === 1 ? "" : "s"}` : "no new requests"} · ${lp.routed} sent · ${lp.closed} closed elsewhere`}` : "Approvals not checked yet.",
               ].join("\n"),
             ),
           ],

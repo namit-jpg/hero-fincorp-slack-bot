@@ -14,6 +14,7 @@ import { getConfig, type Config, type Outcome } from "../lib/config";
 import { verifySlackRequest } from "../lib/slackVerify";
 import { dayKey } from "../lib/time";
 import { helpText } from "./dispatch";
+import { HOME, VIEWS } from "./home";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -178,6 +179,14 @@ async function blockActions(ctx: ActionCtx, cfg: Config, payload: any, userId: s
         await notice("Not your approval", "This request is assigned to someone else.");
       } else if (approval.status !== "notified" && approval.status !== "error") await notice("Already decided", "This request has already been decided.");
       else await slack.openView(triggerId, decisionModal({ approval, action: action.action_id === APR.approveOpen ? "Approve" : "Reject", title: cfg.approvals.title }));
+      return ok();
+    }
+    case HOME.view: {
+      const picked: string | undefined = action.selected_option?.value;
+      if (picked && picked in VIEWS && cfg.slack.adminIds.includes(userId)) {
+        await ctx.runMutation(internal.core.store.kvSet, { key: `home.view:${userId}`, value: picked });
+        await ctx.scheduler.runAfter(0, internal.slack.home.publish, { slackUserId: userId });
+      }
       return ok();
     }
     case APR.chatOpen: {
