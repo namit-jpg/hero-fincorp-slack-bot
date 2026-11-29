@@ -1,6 +1,6 @@
 # Demo runbook: Hero FinCorp, field collections and credit deviation approvals
 
-This uses the **original "Hero Fincorp" Slack app** (Socket Mode) and the **WarpDrive Salesforce sandbox**. Everything runs on this laptop: a local Convex backend, plus a small bridge that relays the app's Socket Mode traffic into it. Nothing in the Slack app's connection settings changes.
+**Hosted on Convex — nothing runs on a laptop.** Production deployment `determined-anaconda-26` (project *hero-fincorp-slack*, team *namit-dasappanavar*). Slack calls it directly at `https://determined-anaconda-26.convex.site` (`/slack/events`, `/slack/interactivity`, `/slack/commands`); Socket Mode is off. The previous Socket Mode manifest is kept in `slack-app/manifest.socket-mode.json`.
 
 | Who | Slack account | Salesforce user |
 |---|---|---|
@@ -10,23 +10,24 @@ On screen, Slack shows **@Vance** as the person deciding, while Salesforce's app
 
 ---
 
-## Before the call (10 minutes)
+## Before the call (5 minutes, any laptop)
 
-First time on this laptop? Do **[SETUP-NEW-LAPTOP.md](SETUP-NEW-LAPTOP.md)** first (`npm run demo:setup`).
+All you need is Slack (signed in as **Vance**) and a browser tab on the Salesforce sandbox.
 
-1. Make sure the **old Python demo is not running**. Two Socket Mode clients on one app split the clicks between them.
-2. Terminal 1. Leave this running for the whole call:
-   ```bash
-   npm run demo
-   ```
-   Wait for `[bridge …] connected to Slack` and `Convex functions ready!`.
-3. Terminal 2. Resets and seeds **for today's date**, so run it on the day of the demo:
-   ```bash
-   npm run demo:seed
-   ```
-   Expect 8 visits allocated, "Added yesterday's missed visit for Ganesh Pawar", 5 deviations submitted, `routed: 5`, "Posted 4 earlier-today visit logs", and the last line "Sent the visit list".
-4. Sign in to Slack as **Vance**. Sign in to the Salesforce sandbox in a browser tab.
-5. Stop the laptop from sleeping. If it sleeps, the bridge reconnects on its own, but clicks during the gap are lost.
+1. Open the bot's **Home** tab. If today's visits are already there and the 5 credit requests are waiting, you're ready.
+2. Otherwise, in Home → **Admin** → **Reset demo for today** (confirm). In about a minute you have today's 8 visits, Ganesh Pawar's earlier missed visit and the 5 credit requests resubmitted. It deletes the demo's earlier messages first.
+3. Optional: **Send morning visit lists** so the visit list also arrives as a DM.
+4. KYC sample documents (Aadhaar, RC, the electricity bill) are in `docs/demo-kit/` on GitHub. Download Arjun Mehta's two files before the call.
+5. Use the **Viewing as** dropdown at the top of Home to show one persona at a time.
+
+### Maintainers (optional, from a machine with this repo)
+```bash
+npx convex deploy                      # push code changes to production
+npm run env:push -- env/demo.env --prod --skip=SLACK_APP_TOKEN --skip=HFC_PRESENTER_SLACK_ID
+npx convex run admin/demo:seed '{"presenterSlackId":"U09S0DD7M16"}' --prod
+npx convex logs --prod
+```
+The old local mode (`npm run demo` + Socket Mode bridge) only works if Socket Mode is switched back on in the Slack app.
 
 Re-run `npm run demo:seed` any time to start over. It deletes every message the demo posted and resubmits the approvals.
 

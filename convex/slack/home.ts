@@ -18,7 +18,7 @@ import { getConfig } from "../lib/config";
 import { esc } from "../lib/slackApi";
 import { dayKey, formatDate, formatDateTime, inr, localParts } from "../lib/time";
 
-export const ADMIN = { health: "adm_health", whoami: "adm_whoami", checkpoint: "adm_checkpoint" } as const;
+export const ADMIN = { health: "adm_health", whoami: "adm_whoami", checkpoint: "adm_checkpoint", resetDemo: "adm_reset_demo" } as const;
 export const HOME = { view: "home_view" } as const;
 
 /** "View as" personas for presenters/admins, so one person can show each role cleanly. */
@@ -222,6 +222,22 @@ export const publish = internalAction({
           type: "actions",
           elements: [
             { type: "button", text: txt("Run health check"), action_id: ADMIN.health },
+            ...(cfg.demoMode
+              ? [
+                  {
+                    type: "button",
+                    style: "danger",
+                    text: txt("Reset demo for today"),
+                    action_id: ADMIN.resetDemo,
+                    confirm: {
+                      title: txt("Reset the demo?"),
+                      text: md("This removes the messages the demo posted, gives you today's 8 visits again and resubmits the 5 credit requests in Salesforce. It takes about a minute."),
+                      confirm: txt("Reset"),
+                      deny: txt("Cancel"),
+                    },
+                  },
+                ]
+              : []),
             ...(cfg.approvals.enabled ? [{ type: "button", text: txt("Check approvals now"), action_id: APR.pollNow }] : []),
           ],
         },

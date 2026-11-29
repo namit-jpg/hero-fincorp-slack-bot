@@ -201,6 +201,19 @@ export const handleBlockAction = internalAction({
         await slack.postMessage(userId, checkpointSummary(value, res).replace(/\*/g, ""), [{ type: "section", text: { type: "mrkdwn", text: checkpointSummary(value, res) } }]);
         return;
       }
+      case ADMIN.resetDemo: {
+        if (!isAdmin || !cfg.demoMode) return;
+        await slack.postMessage(userId, "Resetting the demo…", [{ type: "section", text: { type: "mrkdwn", text: "⏳ *Resetting the demo for today…* This takes about a minute." } }]);
+        try {
+          const log: string[] = await ctx.runAction(internal.admin.demo.seed, { presenterSlackId: userId });
+          const ok = log.filter((l) => !/⚠️/.test(l)).length;
+          await slack.postMessage(userId, "Demo reset", [{ type: "section", text: { type: "mrkdwn", text: `✅ *Demo reset for today.* ${ok} steps done — today's visits are in your list and the credit requests are waiting for you.` } }]);
+        } catch (err) {
+          console.warn("demo reset failed", errorMessage(err));
+          await slack.postMessage(userId, "Demo reset did not finish", [{ type: "section", text: { type: "mrkdwn", text: "⚠️ The reset did not finish. Try the button again in a minute." } }]);
+        }
+        return;
+      }
       case ADMIN.health: {
         if (!isAdmin) return;
         const report: Report = await ctx.runAction(internal.admin.setup.healthCheck, {});
