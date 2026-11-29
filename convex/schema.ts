@@ -58,7 +58,8 @@ export default defineSchema({
   })
     .index("by_agent_day", ["agentSlackId", "dayKey"])
     .index("by_day", ["dayKey"])
-    .index("by_day_key", ["dayKey", "externalKey"]),
+    .index("by_day_key", ["dayKey", "externalKey"])
+    .index("by_external", ["externalKey"]),
 
   // Per agent per day: when they started, and where their day card lives.
   agentDays: defineTable({

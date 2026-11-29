@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<ConnectedApp xmlns="http://soap.sforce.com/2006/04/metadata">
+    <contactEmail>noreply@example.com</contactEmail>
+    <description>Lets the Hero FinCorp Slack bot talk to the HFC Document Collection Agent through the Agentforce Agent API (JWT bearer, same key pair as the bot).</description>
+    <label>HFC Agent API</label>
+    <oauthConfig>
+        <callbackUrl>https://login.salesforce.com/services/oauth2/success</callbackUrl>
+        <certificate>-----BEGIN CERTIFICATE-----
+MIIDmTCCAoGgAwIBAgIUWR8bEXpzcZpp0QfgKPvm2GyYwDAwDQYJKoZIhvcNAQEL
+BQAwXDELMAkGA1UEBhMCSU4xFDASBgNVBAgMC01haGFyYXNodHJhMRswGQYDVQQK
+DBJXYXJwRHJpdmVUZWNoV29ya3MxGjAYBgNVBAMMEUhlcm9GaW5jb3JwQm90SldU
+MB4XDTI2MDgyNTA3MTIzMloXDTM2MDgyMjA3MTIzMlowXDELMAkGA1UEBhMCSU4x
+FDASBgNVBAgMC01haGFyYXNodHJhMRswGQYDVQQKDBJXYXJwRHJpdmVUZWNoV29y
+a3MxGjAYBgNVBAMMEUhlcm9GaW5jb3JwQm90SldUMIIBIjANBgkqhkiG9w0BAQEF
+AAOCAQ8AMIIBCgKCAQEA1lIk+IEpNpv7dmmyr85/cH375qneg8TWkpTJEbFFOyAC
+h/LqJMpDLwQum7Smeicaz8XVMf10s8hcXNo+ahPDUsaaTmk0U+c+eLgtXus/WTrO
+aDgGgisjjKaqwf7MXh7eI9mqANz/RRSr5YGNAOmtveoKZLiDsXCSXOlM5arR5cqE
+fkOYu7GpGolrS8YONalMSxvBslJS3AtEib0xVKgJYIBQlKuUZewrnuem4KFbFgLZ
+/usZFO5un9C4Z8zQsJgz8a39Xpm77TXvPSk4lfkWjB6hI1KBNHFN2jupHeyXPEGE
+6GeuORCy4EOPrjcuGUzRUrIWpajZ7LdupGuEwFZEJwIDAQABo1MwUTAdBgNVHQ4E
+FgQU2yuNMOY8UYcV3lNoTDVFCubvJJ8wHwYDVR0jBBgwFoAU2yuNMOY8UYcV3lNo
+TDVFCubvJJ8wDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAtHrf
+I2b+/zeqlsw2YRT9ALdq0roPHh8IcV0GGXkiBVH7Tg9rjG08FTfZUTv75YFFA+jq
+PePMYdwNNiaHkAR8RvfIx5FLaFmGaJ0X+aOCDUe4no1Q7EgxFE7baLIGh3QyF749
+cJdcEbltO74QvjowcrYS9rhciCAHVgBuv9sX8R//hs8jqKesovZknlbJ8WK6z1yX
+9X5gnk5t4jZo4Fin8ThFVWmUhoYqypYIZ78s6vLpME7PbyFF0UNCewj1T9jUQzQv
++CMqVxxR5nZhxk42OYvofqqZN8GLx8ca5VH4YQW20yH68O6GLWxWPIxtxsvn8HTe
+2i7gNrCTnN2y/x3EAw==
+-----END CERTIFICATE-----</certificate>
+        <consumerKey>HFCAgentAPI6229c61e4f33462c9193ecccb9bc2f09</consumerKey>
+        <isAdminApproved>true</isAdminApproved>
+        <isClientCredentialEnabled>false</isClientCredentialEnabled>
+        <isNamedUserJwtEnabled>true</isNamedUserJwtEnabled>
+        <scopes>Api</scopes>
+        <scopes>RefreshToken</scopes>
+        <scopes>Chatbot</scopes>
+        <scopes>SFAP</scopes>
+    </oauthConfig>
+    <oauthPolicy>
+        <ipRelaxation>ENFORCE</ipRelaxation>
+        <refreshTokenPolicy>infinite</refreshTokenPolicy>
+    </oauthPolicy>
+    <permissionSetName>HFC Document Collection Agent</permissionSetName>
+</ConnectedApp>

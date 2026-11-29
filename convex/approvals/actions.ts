@@ -21,7 +21,7 @@ import { getConfig } from "../lib/config";
 import { SalesforceAuthError, SalesforceClient, readPath, soqlString } from "../lib/salesforce";
 import { esc } from "../lib/slackApi";
 import { formatDate, formatDateTime, inr, parseSfDateTime } from "../lib/time";
-import { approvalBlocks, type ApprovalDetail } from "./ui";
+import { approvalBlocks, approvalLogBlocks, questionBlocks, type ApprovalDetail } from "./ui";
 
 async function audit(ctx: ActionCtx, action: string, ok: boolean, extra: { actorSlackId?: string; target?: string; detail?: any } = {}) {
   await ctx.runMutation(internal.core.store.audit, { action, ok, ...extra });
@@ -136,7 +136,8 @@ export async function fetchDetail(
           detail.fields.push({ label, value: formatFieldValue(readPath(rec, f), rest.length ? undefined : meta?.type) });
         }
       } catch (err) {
-        detail.fields.push({ label: "Details", value: `could not be read (${errorMessage(err).slice(0, 120)})` });
+        console.warn("approval detail fields not readable", errorMessage(err));
+        detail.fields.push({ label: "Details", value: "Open the record in Salesforce" });
       }
     }
     const steps = await sf.query(
@@ -216,12 +217,11 @@ export const route = internalAction({
       await ctx.runMutation(internal.approvals.model.setRouted, { approvalId, approverSlackIds: approvers, messages, detail });
       if (cfg.slack.approvalsLogChannel) {
         await slack
-          .postMessage(cfg.slack.approvalsLogChannel, `Routed ${a.targetName} to ${approvers.length} approver(s)`, [
-            {
-              type: "context",
-              elements: [{ type: "mrkdwn", text: `📨 *${esc(a.targetName)}* · ${esc(a.processName)} · ${esc(detail.stepLabel ?? "")} → ${approvers.map((x) => `<@${x}>`).join(", ")}` }],
-            },
-          ])
+          .postMessage(
+            cfg.slack.approvalsLogChannel,
+            `New request for review: ${a.targetName}`,
+            approvalLogBlocks({ kind: "routed", approval: a, detail, offsetMinutes: cfg.utcOffsetMinutes, approverSlackIds: approvers }),
+          )
           .catch(() => {});
       }
       await audit(ctx, "approvals.routed", true, { target: a.workitemId, detail: { approvers, target: a.targetName } });
@@ -302,7 +302,8 @@ export const poll = internalAction({
       // Alert admins at most once an hour about a failing poll.
       const hourKey = `approvals.pollError:${new Date().toISOString().slice(0, 13)}`;
       if (await ctx.runMutation(internal.core.store.markOnce, { key: hourKey })) {
-        await notifyAdmins(ctx, `⚠️ Checking Salesforce for approvals failed: \`${esc(message.slice(0, 400))}\``);
+        // Logged for the admin console only; never posted into Slack channels.
+        console.warn("approvals poll failed", message);
       }
       return { error: message };
     } finally {
@@ -415,10 +416,10 @@ export const decide = internalAction({
         .updateView(viewId, { type: "modal", title: { type: "plain_text", text: title }, close: { type: "plain_text", text: "Close" }, blocks: [{ type: "section", text: { type: "mrkdwn", text } }] })
         .catch(() => {});
     };
-    const fail = async (message: string) => {
+    const fail = async (message: string, raw?: string) => {
       await ctx.runMutation(internal.approvals.model.finishDecision, { approvalId, status: "error", lastError: message });
       await showModal("Not recorded", `⚠️ ${esc(message)}\n\nNothing was changed in Salesforce. You can try again from the message.`);
-      await audit(ctx, `approvals.${action.toLowerCase()}`, false, { actorSlackId: slackUserId, target: a.workitemId, detail: message });
+      await audit(ctx, `approvals.${action.toLowerCase()}`, false, { actorSlackId: slackUserId, target: a.workitemId, detail: raw ?? message });
     };
 
     let identity: Doc<"identities"> | null = null;
@@ -471,7 +472,7 @@ export const decide = internalAction({
           await showModal("Already decided", "This request was already decided or reassigned in Salesforce. The message has been updated.");
           return;
         }
-        return fail(message);
+        return fail("Salesforce could not record the decision just now.", message);
       }
     }
 
@@ -494,9 +495,17 @@ export const decide = internalAction({
     await showModal(verb, `${stateText}\n\nRecorded in Salesforce${actedAs.startsWith("integration") ? " by the integration user on your behalf" : " under your name"}.`);
     if (cfg.slack.approvalsLogChannel) {
       await slack
-        .postMessage(cfg.slack.approvalsLogChannel, `${verb}: ${a.targetName}`, [
-          { type: "context", elements: [{ type: "mrkdwn", text: `${action === "Approve" ? "✅" : "❌"} *${esc(a.targetName)}* ${verb.toLowerCase()} by <@${slackUserId}>${moved ? " → next level" : ""}${decision.simulated ? " (simulated)" : ""}` }] },
-        ])
+        .postMessage(
+          cfg.slack.approvalsLogChannel,
+          `${verb}: ${a.targetName}`,
+          approvalLogBlocks({
+            kind: "decided",
+            approval: fresh,
+            detail: (fresh.detail ?? a.detail ?? { fields: [], history: [], documents: [] }) as ApprovalDetail,
+            offsetMinutes: cfg.utcOffsetMinutes,
+            decision: { action, bySlackId: slackUserId, comment, movedOn: moved, finalStatus: result.instanceStatus, simulated: decision.simulated },
+          }),
+        )
         .catch(() => {});
     }
     await audit(ctx, `approvals.${action.toLowerCase()}`, true, { actorSlackId: slackUserId, target: a.workitemId, detail: { actedAs, instanceStatus: result.instanceStatus } });
@@ -505,5 +514,86 @@ export const decide = internalAction({
     } else if (moved) {
       await ctx.scheduler.runAfter(3000, internal.approvals.actions.poll, { reason: "next level" });
     }
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Chat with the submitting associate (before deciding)
+// ---------------------------------------------------------------------------
+
+/** Saves a line of the approver/associate conversation on the record in Salesforce (best effort). */
+async function recordConversation(ctx: ActionCtx, a: Doc<"approvals">, body: string) {
+  if (getConfig().salesforce.mode !== "live") return;
+  try {
+    await withSalesforce(ctx, (sf) => sf.create("FeedItem", { ParentId: a.targetId, Body: body.slice(0, 9900) }));
+  } catch (err) {
+    console.warn("could not save the conversation to Salesforce", errorMessage(err));
+  }
+}
+
+async function associateFor(ctx: ActionCtx, a: Doc<"approvals">): Promise<string | null> {
+  const cfg = getConfig();
+  if (cfg.slack.associateOverride) return cfg.slack.associateOverride;
+  if (!a.submitterSfId) return null;
+  try {
+    return await resolveSfUser(ctx, a.submitterSfId);
+  } catch (err) {
+    console.warn("associate lookup failed", errorMessage(err));
+    return null;
+  }
+}
+
+export const askAssociate = internalAction({
+  args: { approvalId: v.id("approvals"), fromSlackId: v.string(), question: v.string() },
+  handler: async (ctx, { approvalId, fromSlackId, question }) => {
+    const slack = slackClient(ctx);
+    const a = await ctx.runQuery(internal.approvals.model.get, { approvalId });
+    if (!a) return;
+    const card = a.messages.find((m) => m.slackUserId === fromSlackId) ?? a.messages[0];
+    const associate = await associateFor(ctx, a);
+    if (!associate) {
+      await slack.postMessage(card?.channel ?? fromSlackId, `Could not reach ${a.submitterName ?? "the associate"} in Slack`, [
+        { type: "section", text: { type: "mrkdwn", text: `⚠️ *${esc(a.submitterName ?? "The submitting associate")}* is not linked to a Slack account yet, so the question was not sent.` } },
+      ], card ? { thread_ts: card.ts } : {});
+      return;
+    }
+    const detail = (a.detail ?? { fields: [], history: [], documents: [] }) as ApprovalDetail;
+    await slack.postMessage(associate, `Question from the approver about ${a.targetName}`, questionBlocks({ approval: a, detail, fromSlackId, question, approverSlackId: fromSlackId }));
+    if (card) {
+      await slack.postMessage(card.channel, `You asked ${a.submitterName ?? "the associate"}`, [
+        { type: "context", elements: [{ type: "mrkdwn", text: `💬 *You asked <@${associate}>:*` }] },
+        { type: "section", text: { type: "mrkdwn", text: `>${esc(question).replace(/\n/g, "\n>")}` } },
+      ], { thread_ts: card.ts });
+    }
+    const asker = (await resolveSlackUser(ctx, fromSlackId).catch(() => null)) as Doc<"identities"> | null;
+    await recordConversation(ctx, a, `Question from ${asker?.sfName ?? asker?.slackName ?? "the approver"} (via Slack), before deciding:\n${question}`);
+    await audit(ctx, "approvals.chat.ask", true, { actorSlackId: fromSlackId, target: a.workitemId, detail: { to: associate } });
+  },
+});
+
+export const replyToApprover = internalAction({
+  args: { approvalId: v.id("approvals"), fromSlackId: v.string(), approverSlackId: v.string(), reply: v.string(), sourceChannel: v.optional(v.string()), sourceTs: v.optional(v.string()) },
+  handler: async (ctx, { approvalId, fromSlackId, approverSlackId, reply, sourceChannel, sourceTs }) => {
+    const slack = slackClient(ctx);
+    const a = await ctx.runQuery(internal.approvals.model.get, { approvalId });
+    if (!a) return;
+    // Only the associate the question was sent to may answer it, and only to an assigned approver.
+    if ((await associateFor(ctx, a)) !== fromSlackId || !a.approverSlackIds.includes(approverSlackId)) {
+      await audit(ctx, "approvals.chat.reply.denied", false, { actorSlackId: fromSlackId, target: a.workitemId });
+      return;
+    }
+    const card = a.messages.find((m) => m.slackUserId === approverSlackId) ?? a.messages[0];
+    const blocks = [
+      { type: "context", elements: [{ type: "mrkdwn", text: `↩️ *<@${fromSlackId}> replied:*` }] },
+      { type: "section", text: { type: "mrkdwn", text: `>${esc(reply).replace(/\n/g, "\n>")}` } },
+    ];
+    if (card) await slack.postMessage(card.channel, `Reply about ${a.targetName}`, blocks, { thread_ts: card.ts, reply_broadcast: true });
+    else await slack.postMessage(approverSlackId, `Reply about ${a.targetName}`, blocks);
+    if (sourceChannel && sourceTs) {
+      await slack.postMessage(sourceChannel, "Reply sent", [{ type: "context", elements: [{ type: "mrkdwn", text: `✅ *You replied:* ${esc(reply).slice(0, 300)}` }] }], { thread_ts: sourceTs }).catch(() => {});
+    }
+    const who = (await resolveSlackUser(ctx, fromSlackId).catch(() => null)) as Doc<"identities"> | null;
+    await recordConversation(ctx, a, `Reply from ${who?.sfName ?? who?.slackName ?? "the associate"} (via Slack):\n${reply}`);
+    await audit(ctx, "approvals.chat.reply", true, { actorSlackId: fromSlackId, target: a.workitemId });
   },
 });

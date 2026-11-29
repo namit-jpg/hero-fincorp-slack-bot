@@ -48,6 +48,10 @@ export type Config = {
     escalationChannel?: string;
     approvalsLogChannel?: string;
     syncLogChannel?: string;
+    /** Managers' channel: day starts and repeat misses are posted here (managers are also DMed if unset). */
+    managerChannel?: string;
+    /** Demo only: send "Chat with associate" questions to this Slack user instead of the submitter. */
+    associateOverride?: string;
     slashCommand: string;
   };
   salesforce: {
@@ -61,6 +65,12 @@ export type Config = {
     identityMatch: Array<"email" | "username" | "federationId">;
     usernameSuffix: string;
     webhookSecret?: string;
+  };
+  /** Agentforce agent reached through the Agent API from the bot's DM (on when id + consumerKey are set). */
+  agent: {
+    id?: string;
+    consumerKey?: string;
+    label: string;
   };
   approvals: {
     enabled: boolean;
@@ -272,6 +282,8 @@ export function loadConfig(env: Env = process.env): { config: Config; problems: 
       escalationChannel: str(env, "HFC_ESCALATION_CHANNEL_ID"),
       approvalsLogChannel: str(env, "HFC_APPROVALS_LOG_CHANNEL_ID"),
       syncLogChannel: str(env, "HFC_SF_SYNC_LOG_CHANNEL_ID"),
+      managerChannel: str(env, "HFC_MANAGER_CHANNEL_ID"),
+      associateOverride: str(env, "HFC_DEMO_ASSOCIATE_SLACK_ID"),
       slashCommand: str(env, "HFC_SLASH_COMMAND") ?? "/hfc",
     },
     salesforce: {
@@ -287,6 +299,11 @@ export function loadConfig(env: Env = process.env): { config: Config; problems: 
       ),
       usernameSuffix: str(env, "SF_USERNAME_SUFFIX") ?? "",
       webhookSecret: str(env, "SF_WEBHOOK_SECRET"),
+    },
+    agent: {
+      id: str(env, "HFC_AGENT_ID"),
+      consumerKey: str(env, "HFC_AGENT_CONSUMER_KEY"),
+      label: str(env, "HFC_AGENT_LABEL") ?? "Document Collection Agent",
     },
     approvals: {
       enabled: bool(env, "HFC_APPROVALS_ENABLED", true),

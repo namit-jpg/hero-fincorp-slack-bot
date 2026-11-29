@@ -8,6 +8,7 @@
 // and stored as SF_PRIVATE_KEY. Empty values are skipped (not unset).
 
 import { spawnSync } from "node:child_process";
+import { CONVEX, NODE } from "./bin";
 import { existsSync, readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
@@ -62,7 +63,7 @@ for (const [key, value] of Object.entries(vars)) {
     console.log(`would set ${key} (${value.length} chars)`);
     continue;
   }
-  const res = spawnSync("npx", ["convex", "env", "set", ...passthrough, key, "--", value], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" });
+  const res = spawnSync(NODE, [CONVEX, "env", "set", ...passthrough, key, "--", value], { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" });
   if (res.status === 0) console.log(`set   ${key}`);
   else {
     failed++;

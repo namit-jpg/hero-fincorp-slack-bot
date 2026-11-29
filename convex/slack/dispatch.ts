@@ -15,6 +15,7 @@ import { esc } from "../lib/slackApi";
 import { formatReport, type Report } from "../admin/report";
 import { A as APR } from "../approvals/ui";
 import { ADMIN } from "./home";
+import { agentEnabled } from "../agent/chat";
 
 async function respond(responseUrl: string | undefined, body: { text: string; blocks?: any[] }) {
   if (!responseUrl) return;
@@ -49,6 +50,17 @@ export const handleEvent = internalAction({
     const cfg = getConfig();
     if (event.type === "app_home_opened" && event.tab === "home") {
       await ctx.runAction(internal.slack.home.publish, { slackUserId: event.user });
+      return;
+    }
+    const isUserDm =
+      event.type === "message" && event.channel_type === "im" && !event.bot_id && event.user && (!event.subtype || event.subtype === "file_share");
+    if (isUserDm && agentEnabled()) {
+      await ctx.runAction(internal.agent.chat.relay, {
+        slackUserId: event.user,
+        channel: event.channel,
+        text: event.text ?? "",
+        fileIds: (event.files ?? []).map((f: any) => f.id).filter(Boolean),
+      });
       return;
     }
     if (event.type === "message" && event.channel_type === "im" && !event.bot_id && !event.subtype && event.user) {
@@ -130,7 +142,7 @@ export const handleCommand = internalAction({
       }
     } catch (err) {
       await ctx.runMutation(internal.core.store.audit, { actorSlackId: userId, action: `command.${sub}`, ok: false, detail: errorMessage(err) });
-      return respond(responseUrl, { text: `⚠️ ${errorMessage(err)}` });
+      return respond(responseUrl, { text: "⚠️ That did not go through just now. Please try again in a minute." });
     }
   },
 });
@@ -141,11 +153,14 @@ export const handleBlockAction = internalAction({
     const cfg = getConfig();
     const isAdmin = cfg.slack.adminIds.includes(userId);
     const slack = slackClient(ctx);
-    switch (actionId) {
+    // Checkpoint buttons share a prefix (Slack needs a unique action_id per button in a block).
+    switch (actionId.startsWith(`${ADMIN.checkpoint}:`) ? ADMIN.checkpoint : actionId) {
       case COL.startDay: {
-        await ctx.runMutation(internal.collections.model.startDay, { agentSlackId: userId, dayKey: value ?? today() });
+        const first: boolean = await ctx.runMutation(internal.collections.model.startDay, { agentSlackId: userId, dayKey: value ?? today() });
         await ctx.runMutation(internal.core.store.audit, { actorSlackId: userId, action: "collections.day.started", ok: true });
         await ctx.runAction(internal.collections.actions.refreshAgent, { agentSlackId: userId, dayKey: value ?? today() });
+        if (first) await ctx.runAction(internal.collections.actions.announceDayStart, { agentSlackId: userId, dayKey: value ?? today() });
+        for (const m of cfg.slack.managerIds) if (m !== userId) await ctx.scheduler.runAfter(0, internal.slack.home.publish, { slackUserId: m });
         return;
       }
       case COL.refreshCard:

@@ -19,3 +19,4 @@ env/*.env
 /manifest*.json
 .env.demo.local
 slack-app/.slack/cache/
+audit_log.jsonl

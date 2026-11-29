@@ -10,6 +10,7 @@
 // runs the health check. Safe to re-run.
 
 import { spawnSync } from "node:child_process";
+import { CONVEX, NODE, TSX } from "./bin";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -63,17 +64,17 @@ ok("Wrote .env.demo.local");
 
 // 4. Local Convex backend (downloads the backend binary on first run)
 console.log("… starting the local Convex backend and deploying the functions (first run downloads ~100 MB)");
-const dev = spawnSync("npx", ["convex", "dev", "--once", "--tail-logs", "disable"], { stdio: "inherit", env: agentEnv });
+const dev = spawnSync(NODE, [CONVEX, "dev", "--once", "--tail-logs", "disable"], { stdio: "inherit", env: agentEnv });
 if (dev.status !== 0) fail("`npx convex dev --once` failed — see the output above.");
 ok("Local Convex backend is set up");
 
 // 5. Configuration into Convex
-const push = spawnSync("npx", ["tsx", "scripts/env-push.ts", ENV_FILE, ...LOCAL_ONLY.map((k) => `--skip=${k}`)], { stdio: "inherit", env: agentEnv });
+const push = spawnSync(NODE, [TSX, "scripts/env-push.ts", ENV_FILE, ...LOCAL_ONLY.map((k) => `--skip=${k}`)], { stdio: "inherit", env: agentEnv });
 if (push.status !== 0) fail("Loading the configuration into Convex failed — see the output above.");
 ok("Configuration loaded");
 
 // 6. Health check
-const health = spawnSync("npx", ["convex", "run", "admin/setup:healthCheck"], { encoding: "utf8", env: agentEnv });
+const health = spawnSync(NODE, [CONVEX, "run", "admin/setup:healthCheck"], { encoding: "utf8", env: agentEnv });
 try {
   const report = JSON.parse(health.stdout);
   for (const c of report.checks) if (c.status !== "ok") console.log(`   ${c.status.toUpperCase().padEnd(4)} ${c.area} · ${c.name}: ${c.detail}`);

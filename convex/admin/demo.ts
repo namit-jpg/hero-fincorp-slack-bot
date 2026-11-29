@@ -18,6 +18,7 @@ import { errorMessage, slackClient, withSalesforce } from "../core/clients";
 import { getConfig } from "../lib/config";
 import { soqlString } from "../lib/salesforce";
 import { addDays } from "../lib/time";
+import { visitLogBlocks } from "../collections/ui";
 
 const VISITS = [
   { loanNumber: "HFCL/TW/2026/00891", customerName: "Ramesh Kumar", product: "Two-Wheeler Loan", bucket: "Bucket 2", dpd: 42, overdueAmount: 4500, emiAmount: 2250, address: "Kothrud, Pune" },
@@ -25,6 +26,38 @@ const VISITS = [
   { loanNumber: "HFCL/UC/2026/00611", customerName: "Ganesh Pawar", product: "Used Car Loan", bucket: "Bucket 2", dpd: 33, overdueAmount: 15800, emiAmount: 7900, address: "Warje, Pune" },
   { loanNumber: "HFCL/CD/2026/00220", customerName: "Snehal Joshi", product: "Consumer Durable Loan", bucket: "Bucket 2", dpd: 50, overdueAmount: 8400, emiAmount: 2800, address: "Bavdhan, Pune" },
   { loanNumber: "HFCL/BL/2026/00344", customerName: "Verma Traders", product: "Business Loan", bucket: "Bucket 3", dpd: 81, overdueAmount: 124000, emiAmount: 31000, address: "Hadapsar, Pune" },
+  { loanNumber: "HFCL/TW/2026/01022", customerName: "Prashant Deshpande", product: "Two-Wheeler Loan", bucket: "Bucket 1", dpd: 18, overdueAmount: 2650, emiAmount: 2650, address: "Aundh, Pune" },
+  { loanNumber: "HFCL/PL/2026/01477", customerName: "Manisha Kulkarni", product: "Personal Loan", bucket: "Bucket 2", dpd: 38, overdueAmount: 12400, emiAmount: 6200, address: "Shivajinagar, Pune" },
+  { loanNumber: "HFCL/HL/2026/00098", customerName: "Sameer Wagh", product: "Home Loan", bucket: "Bucket 1", dpd: 24, overdueAmount: 21800, emiAmount: 21800, address: "Baner, Pune" },
+];
+
+/**
+ * Visits other field collection associates logged earlier today, posted to the field
+ * collections log at seed time so the channel shows a working day, not an
+ * empty feed. These are Slack-side history only; they are not written to
+ * Salesforce.
+ */
+const EARLIER_TODAY = [
+  {
+    agent: "Imran Qureshi · Extended workforce, Lucknow", at: "09:42",
+    visit: { loanNumber: "HFCL/TW/2026/00731", customerName: "Rajesh Trivedi", product: "Two-Wheeler Loan", bucket: "Bucket 1", dpd: 21, overdueAmount: 3100, emiAmount: 3100, address: "Gomti Nagar, Lucknow" },
+    outcome: "PAID", details: { amount: 3100, mode: "UPI", receiptNo: "HFCL/RCPT/2026/88190", remarks: "Paid the full instalment on the spot." },
+  },
+  {
+    agent: "Imran Qureshi · Extended workforce, Lucknow", at: "10:18",
+    visit: { loanNumber: "HFCL/PL/2026/01188", customerName: "Farhan Ahmed", product: "Personal Loan", bucket: "Bucket 2", dpd: 47, overdueAmount: 18600, emiAmount: 9300, address: "Aminabad, Lucknow" },
+    outcome: "PTP", details: { amount: 9300, ptpDays: 3, mode: "NEFT", remarks: "Salary credit expected on Friday. Agreed to pay one instalment now, the second next month." },
+  },
+  {
+    agent: "Sunita Patil · External partner, Pune", at: "10:55",
+    visit: { loanNumber: "HFCL/CD/2026/00412", customerName: "Vaishali Patil", product: "Consumer Durable Loan", bucket: "Bucket 1", dpd: 16, overdueAmount: 2400, emiAmount: 2400, address: "Hadapsar, Pune" },
+    outcome: "NOT_AVAILABLE", details: { revisitDays: 1, remarks: "House locked. Neighbour says the family is away until tomorrow." },
+  },
+  {
+    agent: "Sunita Patil · External partner, Pune", at: "11:31",
+    visit: { loanNumber: "HFCL/UC/2026/00588", customerName: "Kavita Srivastava", product: "Used Car Loan", bucket: "Bucket 2", dpd: 36, overdueAmount: 16400, emiAmount: 8200, address: "Viman Nagar, Pune" },
+    outcome: "PAID", details: { amount: 8200, mode: "Cash", receiptNo: "HFCL/RCPT/2026/88203", remarks: "Part payment of one instalment. Will clear the balance with next month's EMI." },
+  },
 ];
 
 export const DEVIATIONS = [
@@ -33,11 +66,11 @@ export const DEVIATIONS = [
     applicant: "Kavya Enterprises",
     name: "Kavya Enterprises — Loan Against Property",
     amount: 6200000,
-    deviation: "LTV 78% vs 75% cap · ITR 12% below policy minimum",
-    detail: "LTV breach: 78% requested against a 75% cap for residential property.\nIncome shortfall: latest ITR 12% below the policy minimum.",
+    deviation: "Loan is 78% of property value (limit 75%) · Income 12% below policy minimum",
+    detail: "Loan-to-value: 78% requested against a 75% limit for residential property.\nIncome: latest tax return is 12% below the policy minimum.",
     justification:
-      "Prime-location property with a strong resale comparable. Applicant has a clean five-year repayment record on an existing LAP. The ITR dip traces to a one-time GST filing correction.",
-    documents: ["property_valuation.pdf", "itr_extract.pdf", "bank_statement.pdf"],
+      "Prime-location property with a strong resale comparable. Applicant has a clean five-year repayment record on an existing loan against property. The income dip traces to a one-time GST filing correction.",
+    documents: ["property_valuation.pdf", "itr_extract.pdf", "bank_statement_kavya.pdf"],
     submit: true,
   },
   {
@@ -45,10 +78,10 @@ export const DEVIATIONS = [
     applicant: "Deepak Yadav",
     name: "Deepak Yadav — Personal Loan top-up",
     amount: 450000,
-    deviation: "CIBIL 640 vs 700 preferred",
-    detail: "CIBIL score 640 against the 700 preferred for a personal loan top-up.",
-    justification: "Existing loyalty customer. 14 on-time two-wheeler EMIs, zero bounces. Requesting a top-up against the same income profile.",
-    documents: ["cibil_summary.pdf", "repayment_history.pdf"],
+    deviation: "Credit score 640 (policy prefers 700+)",
+    detail: "CIBIL credit score is 640 against the 700 preferred for a personal loan top-up. No missed payments in 24 months.",
+    justification: "Existing loyal customer. 14 on-time two-wheeler EMIs, zero bounces. The score is low because of a thin credit file, not missed payments.",
+    documents: ["cibil_summary.pdf", "repayment_history_deepak.pdf"],
     submit: true,
   },
   {
@@ -56,10 +89,32 @@ export const DEVIATIONS = [
     applicant: "Verma Traders",
     name: "Verma Traders — Business Loan",
     amount: 1800000,
-    deviation: "Turnover 15% below policy minimum",
-    detail: "Turnover 15% below the policy minimum on the latest ITR.",
-    justification: "Turnover dip traces to a one-time GST filing correction. Current-year provisional figures are back above the policy minimum, and the GST returns support it.",
-    documents: ["itr_extract.pdf", "bank_statement.pdf"],
+    deviation: "Annual turnover 15% below policy minimum",
+    detail: "Turnover on the last filed return is 15% below the policy minimum for this loan size.",
+    justification: "The turnover dip traces to a one-time GST filing correction. Current-year figures are back above the policy minimum, and the GST returns support it.",
+    documents: ["gst_returns_verma.pdf", "bank_statement_verma.pdf"],
+    submit: true,
+  },
+  {
+    key: "HFCDEMO-5",
+    applicant: "Gomti Handicrafts",
+    name: "Gomti Handicrafts — Working Capital Loan",
+    amount: 950000,
+    deviation: "Business is 2 years old (policy minimum 3 years)",
+    detail: "Business vintage is 2 years 4 months against a 3-year minimum for unsecured working capital.",
+    justification: "Confirmed export orders worth ₹29.6 lakh cover the loan three times over. GST returns filed on time for all 28 months since registration.",
+    documents: ["gst_returns_gomti.pdf", "purchase_orders_gomti.pdf"],
+    submit: true,
+  },
+  {
+    key: "HFCDEMO-6",
+    applicant: "Sneha Kulkarni",
+    name: "Sneha Kulkarni — Used Car Loan",
+    amount: 680000,
+    deviation: "Loan is 92% of car value (limit 85% for used cars)",
+    detail: "Loan-to-value: 92% requested against an 85% limit for used cars.",
+    justification: "Salaried for six years at a listed IT company, ₹1.42 lakh monthly take-home and no other loans. The car is a one-owner 2023 model with full service history.",
+    documents: ["car_valuation_sneha.pdf", "salary_slips_sneha.pdf"],
     submit: true,
   },
   {
@@ -154,6 +209,25 @@ export const seed = internalAction({
     });
     log.push(`Allocated ${VISITS.length} visits for ${day}`);
 
+    // History: Ganesh Pawar was not available yesterday, so logging "not available"
+    // again today shows the repeat-miss escalation to the manager.
+    const ganesh = VISITS.find((x) => x.customerName === "Ganesh Pawar")!;
+    const yesterday = addDays(day, -1);
+    await ctx.runMutation(internal.collections.model.insertHistoricVisit, {
+      visit: {
+        ...ganesh,
+        dayKey: yesterday,
+        agentSlackId: args.presenterSlackId,
+        source: "upload",
+        externalKey: ganesh.loanNumber,
+        status: "logged",
+        outcome: "NOT_AVAILABLE",
+        outcomeDetails: { revisitDate: day, remarks: "Shop shutter down at 11:30. Neighbour says he is travelling until today." },
+        loggedAt: Date.now() - 24 * 3600_000,
+      },
+    });
+    log.push(`Added yesterday's missed visit for ${ganesh.customerName} (log "not available" again today to show the repeat-miss alert)`);
+
     if (!args.skipSalesforce) {
       const startedAt = Date.now();
       const docs = new Map((args.documents ?? []).map((d) => [d.fileName, d.base64]));
@@ -186,10 +260,14 @@ export const seed = internalAction({
               await sf.request("PATCH", `/sobjects/Opportunity/${oppId}`, updatable);
             } else {
               oppId = (await sf.create("Opportunity", { ...fields, External_ID__c: spec.key })).id;
-              for (const fileName of spec.documents) {
-                const base64 = docs.get(fileName);
-                if (base64) await sf.uploadFile({ title: fileName.replace(/\.pdf$/, "").replace(/_/g, " "), fileName, base64, linkTo: oppId });
-              }
+            }
+            // Attach the supporting documents once (also back-fills records seeded before the PDFs existed).
+            const attached = await sf.query(`SELECT ContentDocument.Title FROM ContentDocumentLink WHERE LinkedEntityId = ${soqlString(oppId)}`);
+            const have = new Set(attached.map((r: any) => String(r.ContentDocument?.Title ?? "")));
+            for (const fileName of spec.documents) {
+              const title = fileName.replace(/\.pdf$/, "").replace(/_(kavya|verma|deepak|gomti|sneha)$/, "").replace(/_/g, " ");
+              const base64 = docs.get(fileName);
+              if (base64 && !have.has(title)) await sf.uploadFile({ title, fileName, base64, linkTo: oppId });
             }
             if (spec.submit) {
               const res = await sf.request<any[]>("POST", "/process/approvals/", {
@@ -222,6 +300,29 @@ export const seed = internalAction({
         await new Promise((r) => setTimeout(r, 3000));
       }
       log.push(`Approvals check: ${JSON.stringify(poll)}`);
+    }
+
+    // Earlier-today visits from other field collection associates, so the field collections log is not empty.
+    if (cfg.slack.syncLogChannel) {
+      const slack = slackClient(ctx);
+      const [y, m, dd] = day.split("-").map(Number);
+      let posted = 0;
+      for (const h of EARLIER_TODAY) {
+        const [hh, mm] = h.at.split(":").map(Number);
+        const loggedAt = Date.UTC(y, m - 1, dd, hh, mm) - cfg.utcOffsetMinutes * 60_000;
+        const details: Record<string, unknown> = { ...h.details };
+        if ("ptpDays" in h.details) details.ptpDate = addDays(day, (h.details as any).ptpDays);
+        if ("revisitDays" in h.details) details.revisitDate = addDays(day, (h.details as any).revisitDays);
+        const visit = { ...h.visit, dayKey: day, agentSlackId: "", outcome: h.outcome, outcomeDetails: details, status: "logged" } as any;
+        const blocks = visitLogBlocks({ visit, agentLabel: h.agent, ok: true, links: [], hadWarnings: false, simulated: false, offsetMinutes: cfg.utcOffsetMinutes, loggedAt });
+        try {
+          await slack.postMessage(cfg.slack.syncLogChannel, `Visit logged: ${h.visit.customerName} (${h.visit.loanNumber})`, blocks);
+          posted++;
+        } catch (err) {
+          console.warn("history post failed", errorMessage(err));
+        }
+      }
+      log.push(`Posted ${posted} earlier-today visit logs to the field collections log`);
     }
 
     await ctx.runAction(internal.collections.actions.sendDayCard, {

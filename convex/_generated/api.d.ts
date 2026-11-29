@@ -11,6 +11,7 @@
 import type * as admin_demo from "../admin/demo.js";
 import type * as admin_report from "../admin/report.js";
 import type * as admin_setup from "../admin/setup.js";
+import type * as agent_chat from "../agent/chat.js";
 import type * as approvals_actions from "../approvals/actions.js";
 import type * as approvals_model from "../approvals/model.js";
 import type * as approvals_ui from "../approvals/ui.js";
@@ -43,6 +44,7 @@ declare const fullApi: ApiFromModules<{
   "admin/demo": typeof admin_demo;
   "admin/report": typeof admin_report;
   "admin/setup": typeof admin_setup;
+  "agent/chat": typeof agent_chat;
   "approvals/actions": typeof approvals_actions;
   "approvals/model": typeof approvals_model;
   "approvals/ui": typeof approvals_ui;

@@ -6,6 +6,7 @@
 //   npm run demo:seed -- --no-sf    Slack-side data only
 
 import { spawnSync } from "node:child_process";
+import { CONVEX, NODE } from "./bin";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { loadDemoEnv } from "./demo-env";
 
@@ -22,5 +23,5 @@ const documents = existsSync(dir)
       .map((fileName) => ({ fileName, base64: readFileSync(`${dir}/${fileName}`).toString("base64") }))
   : [];
 const args = { presenterSlackId: presenter, documents, skipSalesforce: process.argv.includes("--no-sf") };
-const res = spawnSync("npx", ["convex", "run", "admin/demo:seed", JSON.stringify(args)], { stdio: "inherit", env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" } });
+const res = spawnSync(NODE, [CONVEX, "run", "admin/demo:seed", JSON.stringify(args)], { stdio: "inherit", env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" } });
 process.exit(res.status ?? 1);

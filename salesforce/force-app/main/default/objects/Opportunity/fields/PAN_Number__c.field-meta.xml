@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>PAN_Number__c</fullName>
+    <label>PAN Number</label>
+    <type>Text</type>
+    <length>10</length>
+    <inlineHelpText>Applicant PAN. The document collection agent finds the loan application by this value.</inlineHelpText>
+    <externalId>true</externalId>
+    <required>false</required>
+    <unique>false</unique>
+</CustomField>

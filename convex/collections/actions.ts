@@ -12,9 +12,9 @@ import { mapAllocationCsv } from "../lib/csv";
 import { renderRecipe, type RecipeContext } from "../lib/recipes";
 import { SF_ID, bytesToBase64, readPath } from "../lib/salesforce";
 import { esc } from "../lib/slackApi";
-import { addDays, dayKey as toDayKey, formatDate, inr, localParts, localTimeOnDay } from "../lib/time";
+import { addDays, dayKey as toDayKey, formatDate, formatDateTime, inr, localParts, localTimeOnDay } from "../lib/time";
 import { summarise } from "./model";
-import { A, OUTCOME_LABEL, dayBlocks, dayCardText, escalationBlocks, outcomeSummary, progressView, savedView, teamBlocks } from "./ui";
+import { A, OUTCOME_LABEL, dayBlocks, dayCardText, escalationBlocks, progressView, savedView, teamBlocks, visitLogBlocks } from "./ui";
 
 export function today(): string {
   return toDayKey(Date.now(), getConfig().utcOffsetMinutes);
@@ -175,7 +175,8 @@ export const saveOutcome = internalAction({
           fatal = message;
           break;
         }
-        warnings.push(`${step.object} was not created: ${message}`);
+        console.warn(`${step.object} not created`, message);
+        warnings.push(`${step.object.replace(/__c$/, "").replace(/_/g, " ")} was not created`);
       }
     }
 
@@ -205,7 +206,8 @@ export const saveOutcome = internalAction({
           target.file = `${file.name} (not uploaded — ${cfg.salesforce.mode === "live" ? "no Salesforce record to attach to" : `SF_MODE=${cfg.salesforce.mode}`})`;
         }
       } catch (err) {
-        warnings.push(`The photo could not be attached: ${errorMessage(err)}`);
+        console.warn("photo attach failed", errorMessage(err));
+        warnings.push("The photo could not be attached");
       }
     }
 
@@ -228,7 +230,7 @@ export const saveOutcome = internalAction({
           viewId,
           ok
             ? savedView(saved, links, warnings)
-            : progressView("Not saved", `⚠️ Salesforce did not accept this outcome:\n\`${esc(fatal ?? "")}\`\n\nNothing was recorded. Use *Retry* on your visit list, or tell your manager if it keeps failing.`),
+            : progressView("Not saved", `⚠️ Salesforce could not save this outcome just now.\n\nNothing was recorded. Use *Retry* on your visit list, or tell your manager if it keeps failing.`),
         );
       } catch (err) {
         // The agent may have closed the modal; the day card shows the result anyway.
@@ -236,22 +238,66 @@ export const saveOutcome = internalAction({
       }
     }
 
-    if (cfg.salesforce.mode !== "live" || warnings.length || !ok) {
-      await postSyncLog(ctx, `Outcome ${ok ? "recorded" : "FAILED"} for ${visit.loanNumber}`, [
-        {
-          type: "section",
-          text: {
-            type: "mrkdwn",
-            text: `*${ok ? "Recorded" : "Failed"}* · ${outcomeSummary(saved)} · \`${esc(visit.loanNumber)}\` by <@${visit.agentSlackId}>\n${results
-              .map((r) => `• ${r.object}: ${r.error ? `❌ ${esc(r.error)}` : r.id ? `✅ ${r.id}` : "🟡 simulated"}${r.body ? `\n\`\`\`${esc(JSON.stringify(r.body, null, 1)).slice(0, 1200)}\`\`\`` : ""}`)
-              .join("\n")}`,
-          },
-        },
-      ]);
-    }
+    if (fatal) console.warn("outcome not saved", visit.loanNumber, fatal);
+    await postSyncLog(
+      ctx,
+      `${ok ? "Visit logged" : "Visit not saved"}: ${visit.customerName} (${visit.loanNumber})`,
+      visitLogBlocks({
+        visit: saved,
+        agentName: identity?.sfName ?? identity?.slackName,
+        ok,
+        links,
+        hadWarnings: warnings.length > 0,
+        simulated: cfg.salesforce.mode !== "live",
+        offsetMinutes: cfg.utcOffsetMinutes,
+        loggedAt: Date.now(),
+      }),
+    );
 
     if (ok) await followUps(ctx, saved, results, identity);
     await ctx.runAction(internal.collections.actions.refreshAgent, { agentSlackId: visit.agentSlackId, dayKey: visit.dayKey });
+  },
+});
+
+/** Posts to the managers' channel when one is set, otherwise DMs the associate's manager(s). */
+async function notifyManagers(ctx: ActionCtx, text: string, blocks: any[], identity: Doc<"identities"> | null) {
+  const cfg = getConfig();
+  const slack = slackClient(ctx);
+  const targets = cfg.slack.managerChannel ? [cfg.slack.managerChannel] : identity?.managerSlackId ? [identity.managerSlackId] : cfg.slack.managerIds;
+  for (const t of targets) {
+    try {
+      await slack.postMessage(t, text, blocks);
+    } catch (err) {
+      console.warn("manager notice failed", errorMessage(err));
+    }
+  }
+}
+
+/** "Start my day" pressed: tell the manager when, and what the day holds. */
+export const announceDayStart = internalAction({
+  args: { agentSlackId: v.string(), dayKey: v.string() },
+  handler: async (ctx, { agentSlackId, dayKey }) => {
+    const cfg = getConfig();
+    const { visits, day } = await ctx.runQuery(internal.collections.model.forAgentDay, { agentSlackId, dayKey });
+    if (!day?.startedAt) return;
+    let identity: Doc<"identities"> | null = null;
+    try {
+      identity = await resolveSlackUser(ctx, agentSlackId);
+    } catch (err) {
+      console.warn("identity lookup failed", errorMessage(err));
+    }
+    const overdue = visits.reduce((sum, x) => sum + (x.overdueAmount ?? 0), 0);
+    const time = formatDateTime(day.startedAt, cfg.utcOffsetMinutes).split(", ")[1];
+    const first = [...visits].sort((a, b) => (b.dpd ?? 0) - (a.dpd ?? 0))[0];
+    await notifyManagers(ctx, `${identity?.slackName ?? "A field collection associate"} started their day at ${time}`, [
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: `🟢 *<@${agentSlackId}> started their day at ${time}* · ${formatDate(dayKey)}\n${visits.length} visit${visits.length === 1 ? "" : "s"} assigned · ${inr(overdue)} overdue in total${first ? ` · most overdue: *${esc(first.customerName)}* (${first.dpd ?? "?"} days)` : ""}`,
+        },
+      },
+    ], identity);
   },
 });
 
@@ -269,6 +315,30 @@ async function followUps(ctx: ActionCtx, visit: Doc<"visits">, results: StepResu
   }
   if (visit.outcome === "NOT_AVAILABLE" && d.revisitDate) {
     await ctx.runMutation(internal.collections.model.scheduleReminder, { kind: "revisit", visitId: visit._id, slackUserId: visit.agentSlackId, runAt: at(d.revisitDate) });
+  }
+  if (visit.outcome === "NOT_AVAILABLE") {
+    // Second miss on the same account: the manager hears about it without the associate reporting it.
+    const prior: Doc<"visits">[] = await ctx.runQuery(internal.collections.model.priorMisses, { externalKey: visit.externalKey, beforeDay: visit.dayKey });
+    if (prior.length) {
+      const last = prior[0];
+      const text = `🚪 *Customer not available again* · *${esc(visit.customerName)}* (\`${esc(visit.loanNumber)}\`)`;
+      await notifyManagers(ctx, `Customer not available again: ${visit.customerName} (${visit.loanNumber})`, [
+        { type: "section", text: { type: "mrkdwn", text: `${text}\nLogged by <@${visit.agentSlackId}>. This is miss number *${prior.length + 1}* on this account; the last one was on ${formatDate(last.dayKey)}.` } },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: `*Product*\n${esc(visit.product ?? "—")}` },
+            { type: "mrkdwn", text: `*Overdue*\n${inr(visit.overdueAmount)}${visit.dpd !== undefined ? ` · ${visit.dpd} days` : ""}` },
+            { type: "mrkdwn", text: `*Visit location*\n${esc(visit.address ?? "—")}` },
+            { type: "mrkdwn", text: `*Next revisit*\n${d.revisitDate ? formatDate(d.revisitDate) : "not set"}` },
+          ],
+        },
+        ...(d.remarks || last.outcomeDetails?.remarks
+          ? [{ type: "context", elements: [{ type: "mrkdwn", text: [d.remarks ? `Today: “${esc(String(d.remarks))}”` : "", last.outcomeDetails?.remarks ? `Last time: “${esc(String(last.outcomeDetails.remarks))}”` : ""].filter(Boolean).join("\n") }] }]
+          : []),
+      ], identity);
+      await audit(ctx, "collections.repeat_miss", true, { actorSlackId: visit.agentSlackId, target: visit.loanNumber, detail: { misses: prior.length + 1 } });
+    }
   }
   if (visit.outcome === "REFUSED") {
     const slack = slackClient(ctx);
@@ -433,7 +503,8 @@ export const syncAllocation = internalAction({
         try {
           id = agentSf ? await resolveSfUser(ctx, agentSf) : agentEmail ? await slackIdForEmail(ctx, agentEmail) : null;
         } catch (err) {
-          result.errors.push(`Resolving ${key}: ${errorMessage(err)}`);
+          console.warn("agent lookup failed", key, errorMessage(err));
+          result.errors.push(`Could not find a Slack account for ${key}`);
         }
         slackFor.set(key, id);
         if (!id) result.unresolved.push(key || "(no agent on record)");
@@ -512,7 +583,7 @@ export const importCsv = internalAction({
 export function allocationReport(r: AllocationResult): any[] {
   const lines = [
     `*Allocation for ${formatDate(r.dayKey)}*`,
-    `${r.rows} rows read · ${r.agents} agents · ${r.inserted} new · ${r.updated} updated · ${r.removed} removed`,
+    `${r.rows} rows read · ${r.agents} associates · ${r.inserted} new · ${r.updated} updated · ${r.removed} removed`,
   ];
   if (r.unresolved.length) lines.push(`⚠️ No Slack user found for: ${r.unresolved.slice(0, 15).map(esc).join(", ")}${r.unresolved.length > 15 ? "…" : ""}`);
   for (const e of r.errors.slice(0, 10)) lines.push(`⚠️ ${esc(e)}`);
@@ -615,8 +686,8 @@ export const runCheckpoint = internalAction({
       for (const [manager, team] of byManager) {
         const open = team.filter((t) => t.pending > 0).length;
         try {
-          await slack.postMessage(manager, `End of day: ${open} of ${team.length} agents have visits not logged.`, [
-            { type: "section", text: { type: "mrkdwn", text: `*End-of-day collections position* — ${open} of ${team.length} agents still have visits not logged.` } },
+          await slack.postMessage(manager, `End of day: ${open} of ${team.length} associates have visits not logged.`, [
+            { type: "section", text: { type: "mrkdwn", text: `*End-of-day collections position* — ${open} of ${team.length} associates still have visits not logged.` } },
             ...teamBlocks(day, team, cfg.utcOffsetMinutes).slice(1),
           ]);
           out.managersNotified++;

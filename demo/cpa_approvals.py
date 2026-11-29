@@ -228,6 +228,77 @@ def _seed():
             "requester_persona": "MGR-COLL-01",
             "attachments": ["bank_statement.pdf"],
         },
+        {
+            "request_id": "CPA-2026-00421",
+            "los_reference": "LOS/APP/2026/119002",
+            "loan_id": "HFCL/TW/2026/00947",
+            "applicant": "Prashant Deshpande",
+            "product": "Two-Wheeler Loan",
+            "amount": 300000,
+            "los_stage": "Credit Underwriting — tenure exception",
+            "deviations": [{"type": "Tenure Extension", "detail": "42 months requested against a 36-month cap"}],
+            "justification": ("Salaried applicant, stable employer of six years. Extended tenure keeps the "
+                              "EMI within policy affordability limits."),
+            "requester": "Branch Credit Officer, Pune Cluster",
+            "requester_persona": "MGR-COLL-01",
+            "attachments": ["bank_statement.pdf"],
+        },
+        {
+            "request_id": "CPA-2026-00422",
+            "los_reference": "LOS/APP/2026/119018",
+            "loan_id": "HFCL/BL/2026/00401",
+            "applicant": "Gomti Handicrafts",
+            "product": "Business Loan",
+            "amount": 1500000,
+            "los_stage": "Credit Underwriting — vintage exception",
+            "deviations": [{"type": "Business Vintage", "detail": "2.5 years against a 3-year minimum"}],
+            "justification": ("Consistent month-on-month GST turnover growth. Promoter has a clean personal "
+                              "credit history and an existing HFCL two-wheeler loan repaid on time."),
+            "requester": "Branch Credit Officer, Lucknow Cluster",
+            "requester_persona": "MGR-COLL-01",
+            "attachments": ["itr_extract.pdf", "bank_statement.pdf"],
+        },
+        {
+            "request_id": "CPA-2026-00423",
+            "los_reference": "LOS/APP/2026/119031",
+            "loan_id": "HFCL/LAP/2026/00247",
+            "applicant": "Trivedi Family Trust",
+            "product": "Loan Against Property",
+            "amount": 2000000,
+            "los_stage": "Credit Underwriting — LTV exception",
+            # Sized for a 2-level chain (L1, L2) on amount alone; the LTV Breach
+            # pushes it to a 3rd level regardless of size — shown distinctly
+            # from CPA-2026-00418, which reaches 3 levels on amount alone.
+            "deviations": [{"type": "LTV Breach", "detail": "80% requested against a 75% cap for residential"}],
+            "justification": ("Property is in a well-established residential society with strong resale "
+                              "comparables. Trust has no prior credit history with HFCL, hence the higher LTV ask."),
+            "requester": "Branch Credit Officer, Lucknow Cluster",
+            "requester_persona": "MGR-COLL-01",
+            "attachments": ["property_valuation.pdf", "bank_statement.pdf"],
+        },
+        {
+            "request_id": "CPA-2026-00424",
+            "los_reference": "LOS/APP/2026/119047",
+            "loan_id": "HFCL/CD/2026/00268",
+            "applicant": "Sameer Wagh",
+            "product": "Consumer Durable Loan",
+            "amount": 200000,
+            "los_stage": "Credit Underwriting — multiple exceptions",
+            # Small ticket, single-level by amount — but three deviations
+            # together add a level, shown distinctly from CPA-2026-00421
+            # (single deviation, stays at one level).
+            "deviations": [
+                {"type": "Income Shortfall", "detail": "₹9,200/month against a ₹10,000 minimum"},
+                {"type": "CIBIL Score", "detail": "655 against 700 preferred"},
+                {"type": "Existing Exposure", "detail": "One other active HFCL consumer durable loan"},
+            ],
+            "justification": ("First-time applicant with a co-applicant guarantor. Combined household income "
+                              "comfortably covers the EMI; the existing exposure is on-time with four "
+                              "instalments remaining."),
+            "requester": "Branch Credit Officer, Pune Cluster",
+            "requester_persona": "MGR-COLL-01",
+            "attachments": ["bank_statement.pdf"],
+        },
     ]
 
 

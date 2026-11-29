@@ -17,6 +17,7 @@ Nothing here writes a Slack-side copy of a loan record. Slack holds the
 conversation and the action; Salesforce holds the record.
 """
 import os
+import time
 
 import requests
 from dotenv import load_dotenv
@@ -36,6 +37,11 @@ CASE_OBJECT = os.environ.get("HFC_SF_CASE_OBJECT", "Case")
 APPROVAL_OBJECT = os.environ.get("HFC_SF_APPROVAL_OBJECT", "Credit_Approval_Request__c")
 TASK_OBJECT = os.environ.get("HFC_SF_TASK_OBJECT", "Task")
 
+# The org has multi-currency on and USD as its corporate currency, so amounts
+# written without a currency would be stamped USD and shown as $. Hero FinCorp
+# lends in rupees, so every write carries the currency explicitly.
+RECORD_CURRENCY = os.environ.get("HFC_SF_CURRENCY", "INR").strip().upper()
+
 
 class SyncRecord:
     """One Salesforce interaction, in a form that can be shown on screen."""
@@ -45,6 +51,8 @@ class SyncRecord:
         self.method = method
         self.path = path
         self.body = body or {}
+        if direction == "write" and RECORD_CURRENCY:
+            self.body.setdefault("CurrencyIsoCode", RECORD_CURRENCY)
         self.note = note
         self.sent = False
         self.result = None
@@ -77,17 +85,46 @@ def _send(record):
 
     url = f"{token['instance_url']}/services/data/{API_VERSION}{record.path}"
     headers = {"Authorization": f"Bearer {token['access_token']}", "Content-Type": "application/json"}
-    try:
-        response = requests.request(record.method, url, headers=headers, json=record.body or None, timeout=20)
-        payload = response.json() if response.content else {}
-        if response.status_code >= 400:
-            detail = payload[0] if isinstance(payload, list) and payload else payload
-            record.error = f"HTTP {response.status_code} — {detail}"
-        else:
-            record.sent = True
-            record.result = payload if isinstance(payload, dict) else {"records": payload}
-    except requests.RequestException as exc:
-        record.error = str(exc)
+
+    # This machine's network drops connections and fails DNS lookups
+    # intermittently (seen repeatedly on the Slack socket too — see the
+    # ConnectionResetError / getaddrinfo entries in the bot's console log).
+    # A connection-level failure is usually a transient blip, not a real
+    # rejection, so it gets one retry before being reported as an error.
+    attempts = 2
+    last_exc = None
+    for attempt in range(1, attempts + 1):
+        try:
+            response = requests.request(record.method, url, headers=headers, json=record.body or None, timeout=20)
+            last_exc = None
+            break
+        except requests.RequestException as exc:
+            last_exc = exc
+            if attempt < attempts:
+                print(f"[sf_bridge] Salesforce request failed (attempt {attempt}/{attempts}), retrying: {exc}")
+                time.sleep(1)
+
+    if last_exc is not None:
+        # A connection-level failure (timeout, DNS, refused) carries the raw
+        # host/port in its message — fine in a server log, not fine posted
+        # into a customer-facing Slack channel. Salesforce's own HTTP error
+        # responses below are handled separately.
+        print(f"[sf_bridge] Salesforce request failed after {attempts} attempts: {last_exc}")
+        record.error = "could not reach Salesforce — the record was not written. It can be retried."
+        return record
+
+    payload = response.json() if response.content else {}
+    if response.status_code >= 400:
+        detail = payload[0] if isinstance(payload, list) and payload else payload
+        # The Salesforce error code/message is genuinely useful for
+        # debugging why a write failed, but it is API/schema detail (field
+        # names, error codes) that has no business in a Slack channel —
+        # print it for whoever runs the bot, show a plain notice elsewhere.
+        print(f"[sf_bridge] Salesforce rejected the write — HTTP {response.status_code}: {detail}")
+        record.error = "the write was rejected — the record was not saved. It can be retried."
+    else:
+        record.sent = True
+        record.result = payload if isinstance(payload, dict) else {"records": payload}
     return record
 
 
@@ -140,18 +177,23 @@ def write_escalation_case(loan_id, reason, actor, bucket, dpd):
 
 
 def write_revisit(task_id, loan_id, revisit_date, actor):
-    body = {"Status": "Revisit Scheduled", "ActivityDate": revisit_date,
-            "Last_Attempt_By__c": actor}
-    record = SyncRecord("write", "PATCH", f"/sobjects/{TASK_OBJECT}/{task_id}", body,
+    # Upsert on the external id rather than PATCH on a Salesforce record id: the
+    # demo's task references (SFT-0001…) are the partner system's ids, not
+    # Salesforce ids, so this both finds an existing Task and creates one the
+    # first time a revisit is logged against it.
+    body = {"Subject": f"Collections visit — {loan_id}",
+            "Status": "Revisit Scheduled", "ActivityDate": revisit_date,
+            "Loan__c": loan_id, "Last_Attempt_By__c": actor}
+    record = SyncRecord("write", "PATCH", f"/sobjects/{TASK_OBJECT}/Visit_Task_Ref__c/{task_id}", body,
                         note="The same Salesforce Task is rescheduled — no duplicate record is created.")
     return _run(record, "SF_WRITE_REVISIT", loan_id, actor)
 
 
 def write_approval_decision(request_id, loan_id, level, decision, approver, comment):
-    body = {"Approval_Level__c": level, "Decision__c": decision,
+    body = {"Loan__c": loan_id, "Approval_Level__c": level, "Decision__c": decision,
             "Decided_By__c": approver, "Decision_Comment__c": comment,
             "Decided_In__c": "Slack"}
-    record = SyncRecord("write", "PATCH", f"/sobjects/{APPROVAL_OBJECT}/{request_id}", body,
+    record = SyncRecord("write", "PATCH", f"/sobjects/{APPROVAL_OBJECT}/Request_Id__c/{request_id}", body,
                         note="The decision lands on the originating LOS request; the requester is notified from there.")
     return _run(record, "SF_WRITE_APPROVAL", loan_id, approver)
 

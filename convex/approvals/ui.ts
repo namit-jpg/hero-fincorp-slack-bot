@@ -10,7 +10,71 @@ export const A = {
   openInSf: "apr_open_sf",
   decideSubmit: "apr_decide_submit",
   pollNow: "apr_poll_now",
+  chatOpen: "apr_chat_open",
+  chatSubmit: "apr_chat_submit",
+  replyOpen: "apr_reply_open",
+  replySubmit: "apr_reply_submit",
 } as const;
+
+const firstName = (name?: string) => (name ?? "associate").split(" ")[0];
+
+/** "Chat with <associate>" — a private question to whoever submitted the request. */
+export function chatButton(a: Doc<"approvals">): any | null {
+  if (!a.submitterSfId) return null;
+  return { type: "button", text: txt(`💬 Chat with ${firstName(a.submitterName)}`), action_id: A.chatOpen, value: a._id };
+}
+
+export function chatModal(a: Doc<"approvals">): any {
+  return {
+    type: "modal",
+    callback_id: A.chatSubmit,
+    private_metadata: JSON.stringify({ approvalId: a._id }),
+    title: txt("Ask the associate"),
+    submit: txt("Send"),
+    close: txt("Cancel"),
+    blocks: [
+      {
+        type: "section",
+        text: md(`Your question goes privately to *${esc(a.submitterName ?? "the submitting associate")}*, who raised *${esc(a.targetName)}*. Only the two of you see the conversation, and it is saved on the record in Salesforce.`),
+      },
+      { type: "input", block_id: "q", label: txt("Your question"), element: { type: "plain_text_input", action_id: "v", multiline: true, max_length: 1500 } },
+    ],
+  };
+}
+
+export function replyModal(args: { approvalId: string; approverSlackId: string; question: string; targetName: string }): any {
+  return {
+    type: "modal",
+    callback_id: A.replySubmit,
+    private_metadata: JSON.stringify({ approvalId: args.approvalId, approverSlackId: args.approverSlackId }),
+    title: txt("Reply"),
+    submit: txt("Send reply"),
+    close: txt("Cancel"),
+    blocks: [
+      { type: "section", text: md(`*Question about ${esc(args.targetName)}*\n>${esc(args.question).slice(0, 1500).replace(/\n/g, "\n>")}`) },
+      { type: "input", block_id: "r", label: txt("Your reply"), element: { type: "plain_text_input", action_id: "v", multiline: true, max_length: 1500 } },
+    ],
+  };
+}
+
+/** The question as it reaches the associate. */
+export function questionBlocks(args: { approval: Doc<"approvals">; detail: ApprovalDetail; fromSlackId: string; question: string; approverSlackId: string }): any[] {
+  const { approval: a, detail } = args;
+  const name = detail.recordUrl ? `<${detail.recordUrl}|${esc(a.targetName)}>` : `*${esc(a.targetName)}*`;
+  const facts = detail.fields.filter((f) => f.value).slice(0, 4);
+  return [
+    { type: "section", text: md(`💬 *<@${args.fromSlackId}> has a question* about ${name} before deciding it.\n>${esc(args.question).slice(0, 1500).replace(/\n/g, "\n>")}`) },
+    ...(facts.length ? [{ type: "section", fields: facts.map((f) => md(`*${esc(f.label)}*\n${esc(f.value)}`)) }] : []),
+    {
+      type: "actions",
+      elements: [
+        { type: "button", style: "primary", text: txt("Reply"), action_id: A.replyOpen, value: JSON.stringify({ approvalId: a._id, approverSlackId: args.approverSlackId }) },
+        ...(detail.recordUrl ? [{ type: "button", text: txt("Open in Salesforce"), action_id: A.openInSf, url: detail.recordUrl }] : []),
+      ],
+    },
+    { type: "context", elements: [md("Only you and the approver see this conversation. It is also saved on the record in Salesforce.")] },
+  ];
+}
 
 export type ApprovalDetail = {
   recordUrl?: string;
@@ -81,9 +145,61 @@ export function approvalBlocks(args: {
       { type: "button", style: "primary", text: txt("Approve"), action_id: A.approveOpen, value: a._id },
       { type: "button", style: "danger", text: txt("Reject"), action_id: A.rejectOpen, value: a._id },
     ];
+    const chat = chatButton(a);
+    if (chat) elements.push(chat);
     if (detail.recordUrl) elements.push({ type: "button", text: txt("Open in Salesforce"), action_id: A.openInSf, url: detail.recordUrl });
     blocks.push({ type: "actions", elements });
   }
+  return blocks;
+}
+
+/**
+ * The channel log for one approval event: who it is for, what is being asked,
+ * why, and where it stands. Posted to the approvals log channel when a request
+ * is routed and when it is decided.
+ */
+export function approvalLogBlocks(args: {
+  kind: "routed" | "decided";
+  approval: Doc<"approvals">;
+  detail: ApprovalDetail;
+  offsetMinutes: number;
+  approverSlackIds?: string[];
+  decision?: { action: "Approve" | "Reject"; bySlackId: string; comment?: string; movedOn?: boolean; finalStatus?: string; simulated?: boolean };
+}): any[] {
+  const { approval: a, detail, decision } = args;
+  const name = detail.recordUrl ? `<${detail.recordUrl}|${esc(a.targetName)}>` : esc(a.targetName);
+  let headline: string;
+  if (args.kind === "routed") {
+    const who = (args.approverSlackIds ?? []).map((x) => `<@${x}>`).join(", ") || "the approver";
+    headline = `📨 *New request for review* · ${detail.stepLabel ? `${esc(detail.stepLabel)} · ` : ""}sent to ${who}`;
+  } else {
+    const approved = decision?.action === "Approve";
+    const outcome = approved
+      ? decision?.movedOn
+        ? "✅ *Approved at this level* · moved to the next approver"
+        : "✅ *Approved* · request fully approved"
+      : "❌ *Rejected*";
+    headline = `${outcome} · by <@${decision?.bySlackId}>${decision?.simulated ? " (simulated)" : ""}`;
+  }
+  const blocks: any[] = [{ type: "section", text: md(`${headline}\n*${name}*`) }];
+  const fields = detail.fields.filter((f) => f.value !== "").slice(0, 8);
+  const meta = [
+    { label: "Submitted by", value: a.submitterName ?? "—" },
+    ...(a.sfCreatedAt ? [{ label: "Submitted on", value: formatDateTime(a.sfCreatedAt, args.offsetMinutes) }] : []),
+  ];
+  const all = [...fields, ...meta].slice(0, 10);
+  if (all.length) blocks.push({ type: "section", fields: all.map((f) => md(`*${esc(f.label)}*\n${esc(f.value)}`)) });
+  if (args.kind === "routed" && detail.justification) {
+    blocks.push({ type: "section", text: md(`*Why the officer is asking*\n>${esc(detail.justification).slice(0, 600).replace(/\n/g, "\n>")}`) });
+  }
+  if (args.kind === "decided" && decision?.comment) {
+    blocks.push({ type: "section", text: md(`*Approver’s comment*\n>${esc(decision.comment).slice(0, 600).replace(/\n/g, "\n>")}`) });
+  }
+  const foot: string[] = [];
+  if (detail.documents.length) foot.push(`📎 ${detail.documents.length} document${detail.documents.length === 1 ? "" : "s"}: ${detail.documents.slice(0, 4).map((d) => esc(d.title)).join(", ")}`);
+  foot.push(`${esc(a.processName)} · recorded in Salesforce`);
+  blocks.push({ type: "context", elements: [md(foot.join("  ·  "))] });
+  blocks.push({ type: "divider" });
   return blocks;
 }
 
@@ -129,6 +245,7 @@ export function pendingListBlocks(items: Doc<"approvals">[], title: string, offs
       elements: [
         { type: "button", style: "primary", text: txt("Approve"), action_id: A.approveOpen, value: a._id },
         { type: "button", style: "danger", text: txt("Reject"), action_id: A.rejectOpen, value: a._id },
+        ...(chatButton(a) ? [chatButton(a)] : []),
       ],
     });
   }

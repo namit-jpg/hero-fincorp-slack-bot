@@ -50,6 +50,18 @@ ASSIGNMENTS = [
     {"task_id": "SFT-0004", "agent_id": "AG-PUNE-01", "loan_id": "HFCL/CD/2026/00220",
      "borrower": "Snehal Joshi", "product": "Consumer Durable Loan", "bucket": "Bucket 2",
      "dpd": 50, "overdue": 8400, "locality": "Bavdhan, Pune", "phone": "+91 ·····6127"},
+    {"task_id": "SFT-0011", "agent_id": "AG-PUNE-01", "loan_id": "HFCL/TW/2026/00947",
+     "borrower": "Prashant Deshpande", "product": "Two-Wheeler Loan", "bucket": "Bucket 1",
+     "dpd": 28, "overdue": 3200, "locality": "Deccan Gymkhana, Pune", "phone": "+91 ·····4032"},
+    {"task_id": "SFT-0012", "agent_id": "AG-PUNE-01", "loan_id": "HFCL/PL/2026/01356",
+     "borrower": "Manisha Kulkarni", "product": "Personal Loan", "bucket": "Bucket 2",
+     "dpd": 39, "overdue": 11200, "locality": "Kothrud, Pune", "phone": "+91 ·····7719"},
+    {"task_id": "SFT-0013", "agent_id": "AG-PUNE-01", "loan_id": "HFCL/CD/2026/00268",
+     "borrower": "Sameer Wagh", "product": "Consumer Durable Loan", "bucket": "Bucket 1",
+     "dpd": 21, "overdue": 5600, "locality": "Warje, Pune", "phone": "+91 ·····3355"},
+    {"task_id": "SFT-0014", "agent_id": "AG-PUNE-01", "loan_id": "HFCL/UC/2026/00659",
+     "borrower": "Vaishali Patil", "product": "Used Car Loan", "bucket": "Bucket 2",
+     "dpd": 47, "overdue": 19400, "locality": "Karve Nagar, Pune", "phone": "+91 ·····8862"},
 
     # --- Imran Qureshi, extended workforce, Aliganj branch, Lucknow ---
     {"task_id": "SFT-0005", "agent_id": "AG-LKO-02", "loan_id": "HFCL/PL/2026/01204",
@@ -64,6 +76,18 @@ ASSIGNMENTS = [
     {"task_id": "SFT-0008", "agent_id": "AG-LKO-02", "loan_id": "HFCL/UC/2026/00588",
      "borrower": "Anita Singh", "product": "Used Car Loan", "bucket": "Bucket 3",
      "dpd": 65, "overdue": 35000, "locality": "Gomti Nagar, Lucknow", "phone": "+91 ·····9046"},
+    {"task_id": "SFT-0015", "agent_id": "AG-LKO-02", "loan_id": "HFCL/PL/2026/01412",
+     "borrower": "Rajesh Trivedi", "product": "Personal Loan", "bucket": "Bucket 2",
+     "dpd": 44, "overdue": 21500, "locality": "Indira Nagar, Lucknow", "phone": "+91 ·····2247"},
+    {"task_id": "SFT-0016", "agent_id": "AG-LKO-02", "loan_id": "HFCL/TW/2026/00972",
+     "borrower": "Farhan Ahmed", "product": "Two-Wheeler Loan", "bucket": "Bucket 1",
+     "dpd": 24, "overdue": 4100, "locality": "Chowk, Lucknow", "phone": "+91 ·····5581"},
+    {"task_id": "SFT-0017", "agent_id": "AG-LKO-02", "loan_id": "HFCL/BL/2026/00401",
+     "borrower": "Gomti Handicrafts", "product": "Business Loan", "bucket": "Bucket 3",
+     "dpd": 74, "overdue": 98000, "locality": "Hazratganj, Lucknow", "phone": "+91 ·····6693"},
+    {"task_id": "SFT-0018", "agent_id": "AG-LKO-02", "loan_id": "HFCL/CD/2026/00312",
+     "borrower": "Kavita Srivastava", "product": "Consumer Durable Loan", "bucket": "Bucket 2",
+     "dpd": 41, "overdue": 9800, "locality": "Aliganj, Lucknow", "phone": "+91 ·····4416"},
 ]
 
 

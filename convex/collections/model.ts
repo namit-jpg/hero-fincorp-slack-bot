@@ -189,6 +189,40 @@ export const startDay = internalMutation({
   },
 });
 
+/** Earlier "customer not available" visits on the same account (any earlier day). */
+export const priorMisses = internalQuery({
+  args: { externalKey: v.string(), beforeDay: v.string() },
+  handler: async (ctx, { externalKey, beforeDay }) => {
+    const rows = await ctx.db
+      .query("visits")
+      .withIndex("by_external", (q) => q.eq("externalKey", externalKey))
+      .collect();
+    return rows
+      .filter((r) => r.dayKey < beforeDay && r.status === "logged" && r.outcome === "NOT_AVAILABLE")
+      .sort((a, b) => (a.dayKey < b.dayKey ? 1 : -1));
+  },
+});
+
+/** Today's logged visits across all associates, newest first (for the manager's Home tab). */
+export const recentLogged = internalQuery({
+  args: { dayKey: v.string(), limit: v.number() },
+  handler: async (ctx, { dayKey, limit }) => {
+    const rows = await ctx.db
+      .query("visits")
+      .withIndex("by_day", (q) => q.eq("dayKey", dayKey))
+      .collect();
+    return rows.filter((r) => r.status === "logged").sort((a, b) => (b.loggedAt ?? 0) - (a.loggedAt ?? 0)).slice(0, limit);
+  },
+});
+
+/** Demo seed: an already-logged visit on an earlier day (history for the repeat-miss rule). */
+export const insertHistoricVisit = internalMutation({
+  args: { visit: v.any() },
+  handler: async (ctx, { visit }) => {
+    await ctx.db.insert("visits", visit);
+  },
+});
+
 export const setCard = internalMutation({
   args: { agentSlackId: v.string(), dayKey: v.string(), channel: v.string(), ts: v.string() },
   handler: async (ctx, { agentSlackId, dayKey, channel, ts }) => {

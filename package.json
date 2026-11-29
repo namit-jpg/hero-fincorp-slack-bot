@@ -11,12 +11,12 @@
     "test": "vitest run",
     "manifest": "tsx scripts/manifest.ts",
     "env:push": "tsx scripts/env-push.ts",
-    "health": "CONVEX_AGENT_MODE=anonymous convex run admin/setup:healthCheck",
+    "health": "tsx scripts/convex-anon.ts run admin/setup:healthCheck",
     "setup:slack": "convex run admin/setup:setup",
     "demo": "tsx scripts/demo-run.ts",
     "demo:bridge": "tsx scripts/socket-bridge.ts",
     "demo:seed": "tsx scripts/demo-seed.ts",
-    "demo:reset": "CONVEX_AGENT_MODE=anonymous convex run admin/demo:reset",
+    "demo:reset": "tsx scripts/convex-anon.ts run admin/demo:reset",
     "demo:setup": "tsx scripts/demo-setup.ts"
   },
   "dependencies": {

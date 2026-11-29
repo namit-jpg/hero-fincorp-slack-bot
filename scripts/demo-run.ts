@@ -1,9 +1,10 @@
 // One command for the demo: the Convex dev backend + the Socket Mode bridge.
 //   npm run demo
 import { spawn, type ChildProcess } from "node:child_process";
+import { CONVEX, NODE, TSX } from "./bin";
 
 const procs: ChildProcess[] = [
-  spawn("npx", ["convex", "dev", "--tail-logs", "disable"], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" } }),
+  spawn(NODE, [CONVEX, "dev", "--tail-logs", "disable"], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" } }),
 ];
 async function waitForBackend() {
   const { loadDemoEnv } = await import("./demo-env");
@@ -17,7 +18,7 @@ async function waitForBackend() {
   throw new Error("Convex did not come up");
 }
 waitForBackend()
-  .then(() => procs.push(spawn("npx", ["tsx", "scripts/socket-bridge.ts"], { stdio: "inherit" })))
+  .then(() => procs.push(spawn(NODE, [TSX, "scripts/socket-bridge.ts"], { stdio: "inherit" })))
   .catch((err) => {
     console.error(err.message);
     process.exit(1);

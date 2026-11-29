@@ -32,7 +32,7 @@ const txt = (text: string) => ({ type: "plain_text" as const, text, emoji: true 
 const md = (text: string) => ({ type: "mrkdwn" as const, text });
 
 export function visitLine(visit: Doc<"visits">): string {
-  const facts = [visit.product, visit.bucket, visit.dpd !== undefined ? `${visit.dpd} DPD` : undefined, visit.overdueAmount !== undefined ? `Overdue ${inr(visit.overdueAmount)}` : undefined]
+  const facts = [visit.product, visit.bucket, visit.dpd !== undefined ? `${visit.dpd} days overdue` : undefined, visit.overdueAmount !== undefined ? `Overdue ${inr(visit.overdueAmount)}` : undefined]
     .filter(Boolean)
     .join(" · ");
   const where = visit.address ? `\n📍 ${esc(visit.address)}` : "";
@@ -91,7 +91,7 @@ export function dayBlocks(args: {
     } else {
       blocks.push({
         type: "section",
-        text: md(visit.status === "failed" ? `${visitLine(visit)}\n⚠️ Not saved — ${esc(visit.lastError ?? "error")}` : visitLine(visit)),
+        text: md(visit.status === "failed" ? `${visitLine(visit)}\n⚠️ Not saved yet — press Retry` : visitLine(visit)),
         accessory: {
           type: "button",
           text: txt(visit.status === "failed" ? "Retry" : "Log outcome"),
@@ -269,6 +269,83 @@ export function validateOutcomeForm(form: OutcomeForm, todayKey: string, maxPtpD
   return errors;
 }
 
+/**
+ * One field visit, as logged, for the collections log channel: the account,
+ * what happened, the follow-up, and the Salesforce records it created.
+ * Plain language only — no raw Salesforce payloads or error text.
+ */
+export function visitLogBlocks(args: {
+  visit: Doc<"visits">;
+  agentName?: string;
+  /** Shown instead of a Slack mention, for agents who are not in this workspace. */
+  agentLabel?: string;
+  ok: boolean;
+  links: string[];
+  hadWarnings: boolean;
+  simulated: boolean;
+  offsetMinutes: number;
+  loggedAt?: number;
+}): any[] {
+  const { visit: v } = args;
+  const d = v.outcomeDetails ?? {};
+  const outcome = v.outcome as Outcome | undefined;
+  const who = args.agentLabel ? `*${esc(args.agentLabel)}*` : `<@${v.agentSlackId}>${args.agentName ? ` (${esc(args.agentName)})` : ""}`;
+  const head = args.ok
+    ? `${outcome ? OUTCOME_EMOJI[outcome] : "📝"} *${outcome ? OUTCOME_LABEL[outcome] : "Visit logged"}* · *${esc(v.customerName)}*`
+    : `⚠️ *Visit not saved yet* · *${esc(v.customerName)}*`;
+  const account: { label: string; value: string }[] = [
+    { label: "Loan number", value: v.loanNumber },
+    { label: "Product", value: v.product ?? "—" },
+    { label: "Overdue", value: `${inr(v.overdueAmount)}${v.dpd !== undefined ? ` · ${v.dpd} days` : ""}${v.bucket ? ` · ${v.bucket}` : ""}` },
+    ...(v.emiAmount ? [{ label: "Monthly instalment", value: inr(v.emiAmount) }] : []),
+    ...(v.address ? [{ label: "Visit location", value: v.address }] : []),
+  ];
+  const result: { label: string; value: string }[] = [];
+  if (outcome === "PAID") {
+    result.push({ label: "Amount collected", value: inr(d.amount) });
+    if (d.mode) result.push({ label: "Payment mode", value: d.mode });
+    if (d.receiptNo) result.push({ label: "Receipt number", value: d.receiptNo });
+    if (d.amount && v.overdueAmount && d.amount < v.overdueAmount) result.push({ label: "Still overdue", value: inr(v.overdueAmount - d.amount) });
+  } else if (outcome === "PTP") {
+    result.push({ label: "Amount promised", value: inr(d.amount) });
+    result.push({ label: "Promised by", value: formatDate(d.ptpDate) });
+    if (d.mode) result.push({ label: "Payment mode", value: d.mode });
+  } else if (outcome === "REFUSED") {
+    if (d.reason) result.push({ label: "Reason given", value: d.reason });
+  } else if (outcome === "NOT_AVAILABLE") {
+    if (d.revisitDate) result.push({ label: "Revisit on", value: formatDate(d.revisitDate) });
+  }
+  const fields = [...account, ...result].slice(0, 10);
+  const partPaid = outcome === "PAID" && d.amount && v.overdueAmount && d.amount < v.overdueAmount;
+  const next = !args.ok
+    ? "The field collection associate can retry from their visit list. Nothing was recorded in Salesforce."
+    : outcome === "PTP"
+      ? `Reminder set for the associate the day before ${formatDate(d.ptpDate)}, and on the day.`
+      : outcome === "REFUSED"
+        ? "Escalation case opened and sent to legal and ops. The manager has been told."
+        : outcome === "NOT_AVAILABLE"
+          ? d.revisitDate
+            ? `Revisit reminder set for the associate on ${formatDate(d.revisitDate)}.`
+            : "The visit stays open on the associate's list."
+          : partPaid
+            ? "Part payment — the account stays open for the balance."
+            : "Overdue amount cleared for this cycle.";
+  const blocks: any[] = [
+    { type: "section", text: md(`${head}\nLogged by ${who}${args.loggedAt ? ` · ${formatDateTime(args.loggedAt, args.offsetMinutes)}` : ""}`) },
+    { type: "section", fields: fields.map((f) => md(`*${esc(f.label)}*\n${esc(f.value)}`)) },
+  ];
+  if (d.remarks) blocks.push({ type: "section", text: md(`*Associate’s note*\n>${esc(String(d.remarks)).slice(0, 500).replace(/\n/g, "\n>")}`) });
+  const foot = [`➡️ ${next}`];
+  if (args.ok) {
+    if (args.links.length) foot.push(`Saved in Salesforce: ${args.links.join(", ")}`);
+    if (args.simulated) foot.push("🟡 Simulated — not sent to Salesforce");
+    if (args.hadWarnings) foot.push("Some follow-up details could not be saved; they can be added in Salesforce.");
+  }
+  blocks.push({ type: "context", elements: [md(foot.join("\n"))] });
+  blocks.push({ type: "divider" });
+  return blocks;
+}
+
 export function progressView(title: string, message: string): any {
   return { type: "modal", title: txt(title), close: txt("Close"), blocks: [{ type: "section", text: md(message) }] };
 }
@@ -331,10 +408,10 @@ export function teamBlocks(dayKey: string, rows: AgentSummary[], offsetMinutes: 
   );
   blocks.push({
     type: "context",
-    elements: [md(`*${rows.length}* agents · *${totals.logged}/${totals.assigned}* visits logged · collected *${inr(totals.collected)}* · *${totals.refused}* refusals`)],
+    elements: [md(`*${rows.length}* associates · *${totals.logged}/${totals.assigned}* visits logged · collected *${inr(totals.collected)}* · *${totals.refused}* refusals`)],
   });
   for (const r of rows.slice(0, 25)) {
-    const status = !r.startedAt && r.logged === 0 ? "⚪ not started" : r.pending === 0 ? "✅ done" : "🟡 in progress";
+    const status = !r.startedAt && r.logged === 0 ? "⚪ not started" : r.pending === 0 ? "✅ done" : `🟢 started ${r.startedAt ? formatDateTime(r.startedAt, offsetMinutes).split(", ")[1] : ""}`.trim();
     const last = r.lastActivity ? `last activity ${formatDateTime(r.lastActivity, offsetMinutes).split(", ")[1]}` : "no activity yet";
     blocks.push({
       type: "section",
@@ -364,12 +441,12 @@ export function uploadModal(todayKey: string): any {
         type: "input",
         block_id: "notify",
         optional: true,
-        label: txt("Notify agents"),
+        label: txt("Notify associates"),
         element: {
           type: "checkboxes",
           action_id: "v",
-          options: [option("yes", "Send each agent their visit list now")],
-          initial_options: [option("yes", "Send each agent their visit list now")],
+          options: [option("yes", "Send each associate their visit list now")],
+          initial_options: [option("yes", "Send each associate their visit list now")],
         },
       },
     ],

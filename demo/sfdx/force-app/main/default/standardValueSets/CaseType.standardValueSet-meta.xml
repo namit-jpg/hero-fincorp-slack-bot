@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<StandardValueSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <sorted>false</sorted>
+    <standardValue>
+        <fullName>Product Support</fullName>
+        <default>false</default>
+        <label>Product Support</label>
+    </standardValue>
+    <standardValue>
+        <fullName>Account Support</fullName>
+        <default>false</default>
+        <label>Account Support</label>
+    </standardValue>
+    <standardValue>
+        <fullName>General</fullName>
+        <default>false</default>
+        <label>General</label>
+    </standardValue>
+    <standardValue>
+        <fullName>Technical Issue</fullName>
+        <default>false</default>
+        <label>Technical Issue</label>
+    </standardValue>
+    <standardValue>
+        <fullName>Collections Escalation</fullName>
+        <default>false</default>
+        <label>Collections Escalation</label>
+    </standardValue>
+</StandardValueSet>

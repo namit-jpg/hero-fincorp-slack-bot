@@ -7,7 +7,7 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { httpAction, type ActionCtx } from "../_generated/server";
-import { A as APR, decisionModal } from "../approvals/ui";
+import { A as APR, chatModal, decisionModal, replyModal } from "../approvals/ui";
 import { A as COL, outcomeModal, progressView, readOutcomeForm, uploadModal, validateOutcomeForm } from "../collections/ui";
 import { errorMessage, slackClient } from "../core/clients";
 import { getConfig, type Config, type Outcome } from "../lib/config";
@@ -130,7 +130,7 @@ export const interactivity = httpAction(async (ctx, req) => {
     console.error("interactivity error", errorMessage(err));
     await ctx.runMutation(internal.core.store.audit, { actorSlackId: userId, action: "slack.interactivity.error", ok: false, detail: errorMessage(err) });
     if (payload.type === "view_submission") {
-      return json({ response_action: "update", view: progressView("Something went wrong", `⚠️ ${errorMessage(err).slice(0, 500)}`) });
+      return json({ response_action: "update", view: progressView("Something went wrong", "⚠️ That did not go through. Nothing was changed — please try again in a minute.") });
     }
   }
   return ok();
@@ -149,7 +149,7 @@ async function blockActions(ctx: ActionCtx, cfg: Config, payload: any, userId: s
       if (!visit) await notice("Not available", "This visit is no longer in the allocation.");
       else if (visit.agentSlackId !== userId) {
         await ctx.runMutation(internal.core.store.audit, { actorSlackId: userId, action: "collections.open.denied", target: visit.loanNumber, ok: false });
-        await notice("Not your visit", "This visit is assigned to another agent.");
+        await notice("Not your visit", "This visit is assigned to another associate.");
       } else if (visit.status === "logged") await notice("Already logged", "An outcome is already recorded for this visit.");
       else if (visit.status === "saving") await notice("Saving", "This outcome is still being saved to Salesforce.");
       else await slack.openView(triggerId, outcomeModal(cfg, visit, undefined, today));
@@ -178,6 +178,25 @@ async function blockActions(ctx: ActionCtx, cfg: Config, payload: any, userId: s
         await notice("Not your approval", "This request is assigned to someone else.");
       } else if (approval.status !== "notified" && approval.status !== "error") await notice("Already decided", "This request has already been decided.");
       else await slack.openView(triggerId, decisionModal({ approval, action: action.action_id === APR.approveOpen ? "Approve" : "Reject", title: cfg.approvals.title }));
+      return ok();
+    }
+    case APR.chatOpen: {
+      const approval = await ctx.runQuery(internal.approvals.model.get, { approvalId: action.value as Id<"approvals"> });
+      if (!approval) await notice("Not available", "This request no longer exists.");
+      else if (!approval.approverSlackIds.includes(userId)) await notice("Not your approval", "Only the approver of this request can message the associate.");
+      else await slack.openView(triggerId, chatModal(approval));
+      return ok();
+    }
+    case APR.replyOpen: {
+      const { approvalId, approverSlackId } = JSON.parse(action.value || "{}");
+      const approval = approvalId ? await ctx.runQuery(internal.approvals.model.get, { approvalId }) : null;
+      if (!approval) await notice("Not available", "This request no longer exists.");
+      else {
+        const question = (payload.message?.blocks?.[0]?.text?.text ?? "").split("\n").filter((l: string) => l.startsWith(">")).map((l: string) => l.slice(1)).join("\n");
+        const view = replyModal({ approvalId, approverSlackId, question, targetName: approval.targetName });
+        view.private_metadata = JSON.stringify({ approvalId, approverSlackId, channel: payload.channel?.id ?? payload.container?.channel_id, ts: payload.message?.ts ?? payload.container?.message_ts });
+        await slack.openView(triggerId, view);
+      }
       return ok();
     }
     case APR.openInSf:
@@ -236,6 +255,25 @@ async function viewSubmission(ctx: ActionCtx, cfg: Config, payload: any, userId:
         viewId: view.id,
       });
       return json({ response_action: "update", view: progressView("Recording", "⏳ Recording your decision in Salesforce…") });
+    }
+    case APR.chatSubmit: {
+      const question: string = (values.q?.v?.value ?? "").trim();
+      if (question.length < 3) return json({ response_action: "errors", errors: { q: "Type your question." } });
+      await ctx.scheduler.runAfter(0, internal.approvals.actions.askAssociate, { approvalId: meta.approvalId, fromSlackId: userId, question });
+      return json({ response_action: "update", view: progressView("Sent", "💬 Your question is on its way. The reply will appear in the thread under the request.") });
+    }
+    case APR.replySubmit: {
+      const reply: string = (values.r?.v?.value ?? "").trim();
+      if (reply.length < 1) return json({ response_action: "errors", errors: { r: "Type your reply." } });
+      await ctx.scheduler.runAfter(0, internal.approvals.actions.replyToApprover, {
+        approvalId: meta.approvalId,
+        fromSlackId: userId,
+        approverSlackId: meta.approverSlackId,
+        reply,
+        sourceChannel: meta.channel,
+        sourceTs: meta.ts,
+      });
+      return json({ response_action: "update", view: progressView("Sent", "↩️ Your reply was sent to the approver.") });
     }
     default:
       return json({ response_action: "clear" });

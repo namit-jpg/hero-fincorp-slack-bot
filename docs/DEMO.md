@@ -4,7 +4,7 @@ This uses the **original "Hero Fincorp" Slack app** (Socket Mode) and the **Warp
 
 | Who | Slack account | Salesforce user |
 |---|---|---|
-| Presenter: plays field agent, collections manager and credit approver | **Vance** (U09S0DD7M16) | Namit Dasappanavar |
+| Presenter: plays field collection associate, collections manager and credit approver | **Vance** (U09S0DD7M16) | Namit Dasappanavar |
 
 On screen, Slack shows **@Vance** as the person deciding, while Salesforce's approval history shows **Namit Dasappanavar**. Both are the same presenter, linked on purpose. Say so if anyone asks.
 
@@ -24,7 +24,7 @@ First time on this laptop? Do **[SETUP-NEW-LAPTOP.md](SETUP-NEW-LAPTOP.md)** fir
    ```bash
    npm run demo:seed
    ```
-   Expect 5 visits allocated, 3 deviations submitted, `routed: 3`, and the last line "Sent the visit list".
+   Expect 8 visits allocated, "Added yesterday's missed visit for Ganesh Pawar", 5 deviations submitted, `routed: 5`, "Posted 4 earlier-today visit logs", and the last line "Sent the visit list".
 4. Sign in to Slack as **Vance**. Sign in to the Salesforce sandbox in a browser tab.
 5. Stop the laptop from sleeping. If it sleeps, the bridge reconnects on its own, but clicks during the gap are lost.
 
@@ -34,39 +34,42 @@ Re-run `npm run demo:seed` any time to start over. It deletes every message the 
 
 ## Script
 
-### 1. Field agent: the day's visits
-1. Open the DM from **hero_fincorp_bot**: *Your visits · (today)*. Five accounts are listed, sorted by priority, with product, bucket, DPD and overdue amount.
-2. **Start my day.** The button disappears, and the manager now sees this agent as started.
+### 1. Field collection associate: the day's visits
+1. Open the app's **Home** tab (sidebar → *Hero FinCorp Bot* → Home). It greets you, shows the day at a glance (visits logged, collected, credit requests waiting, team started), your visits with a progress bar, the credit requests waiting for you, the team view and the latest visit results. The same visit list also arrives as a DM.
+2. **Start my day.** The button disappears, the Home tab shows the start time, and **#collections-control-room** gets "🟢 @Vance started their day at 09:42 · 8 visits assigned · ₹… overdue".
 3. **Log outcome** on *Ramesh Kumar* → **Promised to pay**. The form shows only the fields for this outcome. Enter ₹4,500, a date 3 days out, and UPI → **Save to Salesforce**.
    - The modal confirms with links to the **Collections Visit** and **Promise to Pay** records. Open them in Salesforce.
    - About a minute later, the **promise-to-pay reminder** arrives as a DM. In production it arrives the day before, and again on the day.
 4. Point out the validation: a promised date in the past, or more than 30 days out, is refused inline.
+5. **Customer not available, twice:** **Log outcome** on *Ganesh Pawar* → **Customer not available**, revisit tomorrow. He was already missed yesterday (seeded), so **#collections-control-room** gets "🚪 Customer not available again … miss number 2", with both visit notes. The associate never had to report it.
+6. Every outcome also posts a full visit card to **#salesforce-sync-log**.
 
 ### 2. Refusal → escalation
 1. **Log outcome** on *Verma Traders* → **Refused to pay** → reason *Disputes the dues* → what the customer said → Save.
 2. A **Case** is created in Salesforce (type *Collections Escalation*, origin *Slack*).
-3. **#collections-legal-ops** gets the escalation card → **Take ownership**. The agent can't see this channel.
+3. **#collections-legal-ops** gets the escalation card → **Take ownership**. The associate can't see this channel.
 4. The manager gets a DM about the refusal.
 
 ### 3. Nudges and the manager view
-- Open the app's **Home** tab (sidebar → *Hero FinCorp Bot* → Home). It shows the agent's list, the team view and the admin buttons. If the tab is missing, restart the Slack app once: the tab was only just enabled.
-- **Run end-of-day nudge (18:00).** The agent gets "Day closing: N visits not logged", and the manager gets the end-of-day team position.
+- Back on the **Home** tab: the team view shows each associate's start time and progress, plus the latest visit results.
+- **Run end-of-day nudge (18:00)** (Admin section of Home). The associate gets "Day closing: N visits not logged", and the manager gets the end-of-day team position.
 - Talk track: in production these run on a schedule (11:00, 15:00, 18:00 IST) with no buttons.
 
 ### 4. Credit deviation approvals
-1. Three approval cards are waiting in the DM. Open **Kavya Enterprises: Loan Against Property** and point out:
-   - applicant, loan amount, deviation (*LTV 78% vs 75% cap · ITR 12% below policy minimum*)
+1. Five approval cards are waiting in the DM, and each one is also logged in **#credit-deviation-approvals** with the applicant, amount, deviation, justification and documents. Open **Kavya Enterprises: Loan Against Property** and point out:
+   - applicant, loan amount, deviation (*Loan is 78% of property value (limit 75%) · Income 12% below policy minimum*)
    - the RM's justification
    - attached documents (property valuation, ITR, bank statement), which open in Salesforce
-2. **Reject** with no reason: blocked, because a reason is mandatory.
-3. **Approve** with a comment. The card updates in place ("✅ Approved by @Vance …"), and the log goes to **#credit-deviation-approvals**.
-4. In Salesforce, open the Opportunity → Approval History. It shows the decision and comment **under the approver's own user**, not an integration user.
-5. **Live submission:** in Salesforce, open **Arjun Deshmukh: Two-Wheeler Loan** → **Submit for Approval** → choose *Namit Dasappanavar* as approver. In Slack, Home → **Check approvals now** (or wait up to 1 minute): the new card arrives.
-6. **Decided outside Slack:** approve *Deepak Yadav* directly in Salesforce. Within a minute the Slack card changes to "Approved in Salesforce by …", so it can't be actioned twice.
+2. **💬 Chat with Namit** (on the card or on Home): type a question, e.g. "Is the valuation less than 3 months old?" → Send. The submitting associate gets it as a DM with a **Reply** button; their answer appears in the thread under your approval card. Both lines are also saved on the Opportunity in Salesforce (Chatter). In the demo the submitter is the same person as the approver, so the question lands in your own DM; set `HFC_DEMO_ASSOCIATE_SLACK_ID` to a colleague's Slack ID to have them answer it.
+3. **Reject** with no reason: blocked, because a reason is mandatory.
+4. **Approve** with a comment. The card updates in place ("✅ Approved by @Vance …"), and the log goes to **#credit-deviation-approvals**.
+5. In Salesforce, open the Opportunity → Approval History. It shows the decision and comment **under the approver's own user**, not an integration user.
+6. **Live submission:** in Salesforce, open **Arjun Deshmukh: Two-Wheeler Loan** → **Submit for Approval** → choose *Namit Dasappanavar* as approver. In Slack, Home → **Check approvals now** (or wait up to 1 minute): the new card arrives.
+7. **Decided outside Slack:** approve *Deepak Yadav* directly in Salesforce. Within a minute the Slack card changes to "Approved in Salesforce by …", so it can't be actioned twice.
 
 ### Talk track: security and data
 - Salesforce stays the system of record. Slack holds only the conversation, plus the routing state for the day.
-- Every request is verified and restricted to this workspace. Each agent can act only on their own visits, and approvers only on their own requests. All attempts, including refusals, go to an audit log.
+- Every request is verified and restricted to this workspace. Each associate can act only on their own visits, and approvers only on their own requests. All attempts, including refusals, go to an audit log.
 - Salesforce access uses a certificate (JWT), never a password. Approvals are recorded under the approver's own Salesforce identity.
 
 ---

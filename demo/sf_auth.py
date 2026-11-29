@@ -74,7 +74,10 @@ def get_salesforce_token(force_refresh=False):
         "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
         "assertion": assertion,
     }
-    response = requests.post(url, data=data)
+    # This machine's network has been dropping connections intermittently
+    # (see sf_bridge.py) — an unbounded call here would hang the whole write
+    # path on a bad blip instead of failing fast enough to retry.
+    response = requests.post(url, data=data, timeout=20)
     result = response.json()
 
     if "access_token" in result:

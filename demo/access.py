@@ -169,7 +169,13 @@ def check_cpa_decision(slack_user_id, request, channel_name=None):
     if actor.kind == UNKNOWN and ACCESS_MODE == "strict":
         return False, ":lock: *Access denied.* Your account is not mapped to an approver role.", actor
 
-    if actor.staff and expected and actor.staff["person_id"] != expected["person_id"]:
+    # An inferred actor (single-presenter relaxed mode) has no real per-persona
+    # Slack account to check against — channel membership already routed them
+    # to the right queue (#cpa-approvals-l1 vs -l2), same as `check_task_access`
+    # trusts channel membership for internal staff. Only a genuinely mapped
+    # persona (a real second account playing one specific approver) is held to
+    # the exact person_id match below.
+    if actor.staff and expected and not actor.inferred and actor.staff["person_id"] != expected["person_id"]:
         return (
             False,
             (f":lock: *Not your approval step.* `{request.request_id}` is currently with "
