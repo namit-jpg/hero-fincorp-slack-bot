@@ -192,6 +192,8 @@ export const seed = internalAction({
     const log: string[] = [];
     const { deletedMessages } = await ctx.runAction(internal.admin.demo.reset, {});
     log.push(`Reset demo state (${deletedMessages} old Slack cards removed)`);
+    const kb: number = await ctx.runAction(internal.support.actions.seedKb, {});
+    log.push(`Production support: tickets cleared, knowledge base reset to ${kb} starter articles`);
 
     // Presenter = agent, manager and approver.
     const sfUsername = args.sfUsername ?? cfg.salesforce.integrationUsername;
