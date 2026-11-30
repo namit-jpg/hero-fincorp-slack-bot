@@ -15,6 +15,7 @@ import { verifySlackRequest } from "../lib/slackVerify";
 import { dayKey } from "../lib/time";
 import { helpText } from "./dispatch";
 import { HOME, VIEWS } from "./home";
+import { S as SUP, resolveModal } from "../support/ui";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -181,6 +182,23 @@ async function blockActions(ctx: ActionCtx, cfg: Config, payload: any, userId: s
       else await slack.openView(triggerId, decisionModal({ approval, action: action.action_id === APR.approveOpen ? "Approve" : "Reject", title: cfg.approvals.title }));
       return ok();
     }
+    case SUP.resolveOpen: {
+      const t = await ctx.runQuery(internal.support.model.get, { id: action.value as Id<"supportTickets"> });
+      if (!t || t.status === "resolved") await notice("Already resolved", "This ticket is already closed.");
+      else await slack.openView(triggerId, resolveModal(t));
+      return ok();
+    }
+    case SUP.solved:
+    case SUP.escalate:
+    case SUP.own: {
+      const channel = payload.channel?.id ?? payload.container?.channel_id;
+      const messageTs = payload.message?.ts ?? payload.container?.message_ts;
+      const id = action.value as Id<"supportTickets">;
+      if (action.action_id === SUP.own) await ctx.scheduler.runAfter(0, internal.support.actions.own, { id, slackUserId: userId, channel });
+      else if (action.action_id === SUP.solved) await ctx.scheduler.runAfter(0, internal.support.actions.solvedByKb, { id, slackUserId: userId, channel, messageTs });
+      else await ctx.scheduler.runAfter(0, internal.support.actions.escalate, { id, slackUserId: userId, channel, messageTs });
+      return ok();
+    }
     case HOME.view: {
       const picked: string | undefined = action.selected_option?.value;
       if (picked && picked in VIEWS && cfg.slack.adminIds.includes(userId)) {
@@ -264,6 +282,15 @@ async function viewSubmission(ctx: ActionCtx, cfg: Config, payload: any, userId:
         viewId: view.id,
       });
       return json({ response_action: "update", view: progressView("Recording", "⏳ Recording your decision in Salesforce…") });
+    }
+    case SUP.resolveSubmit: {
+      const cause: string = (values.cause?.v?.value ?? "").trim();
+      const fix: string = (values.fix?.v?.value ?? "").trim();
+      if (cause.length < 3) return json({ response_action: "errors", errors: { cause: "Say briefly what caused it." } });
+      if (fix.length < 5) return json({ response_action: "errors", errors: { fix: "Write the fix the partner should follow." } });
+      const addToKb = (values.kb?.v?.selected_options ?? []).some((o: any) => o.value === "yes");
+      await ctx.scheduler.runAfter(0, internal.support.actions.resolve, { id: meta.ticketId, slackUserId: userId, cause, fix, addToKb });
+      return json({ response_action: "update", view: progressView("Resolved", `✅ The fix is on its way to the partner's thread${addToKb ? " and into the knowledge base" : ""}.`) });
     }
     case APR.chatSubmit: {
       const question: string = (values.q?.v?.value ?? "").trim();

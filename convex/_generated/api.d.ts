@@ -33,6 +33,9 @@ import type * as lib_time from "../lib/time.js";
 import type * as slack_dispatch from "../slack/dispatch.js";
 import type * as slack_home from "../slack/home.js";
 import type * as slack_http from "../slack/http.js";
+import type * as support_actions from "../support/actions.js";
+import type * as support_model from "../support/model.js";
+import type * as support_ui from "../support/ui.js";
 
 import type {
   ApiFromModules,
@@ -66,6 +69,9 @@ declare const fullApi: ApiFromModules<{
   "slack/dispatch": typeof slack_dispatch;
   "slack/home": typeof slack_home;
   "slack/http": typeof slack_http;
+  "support/actions": typeof support_actions;
+  "support/model": typeof support_model;
+  "support/ui": typeof support_ui;
 }>;
 
 /**

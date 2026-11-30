@@ -66,6 +66,11 @@ export type Config = {
     usernameSuffix: string;
     webhookSecret?: string;
   };
+  /** Production support: partner channels (channel ID -> line of business) and the support team's channel. */
+  support: {
+    channels: Record<string, string>;
+    teamChannel?: string;
+  };
   /** Agentforce agent reached through the Agent API from the bot's DM (on when id + consumerKey are set). */
   agent: {
     id?: string;
@@ -299,6 +304,10 @@ export function loadConfig(env: Env = process.env): { config: Config; problems: 
       ),
       usernameSuffix: str(env, "SF_USERNAME_SUFFIX") ?? "",
       webhookSecret: str(env, "SF_WEBHOOK_SECRET"),
+    },
+    support: {
+      channels: json<Record<string, string>>(env, "HFC_SUPPORT_CHANNELS", {}, problems),
+      teamChannel: str(env, "HFC_SUPPORT_TEAM_CHANNEL_ID"),
     },
     agent: {
       id: str(env, "HFC_AGENT_ID"),

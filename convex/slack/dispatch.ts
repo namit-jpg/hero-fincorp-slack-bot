@@ -65,6 +65,20 @@ export const handleEvent = internalAction({
       await ctx.runAction(internal.slack.home.publish, { slackUserId: event.user });
       return;
     }
+    // Production support: a new top-level post in a support channel.
+    if (
+      event.type === "message" && cfg.support.channels[event.channel] && !event.bot_id && event.user &&
+      (!event.subtype || event.subtype === "file_share") && (!event.thread_ts || event.thread_ts === event.ts)
+    ) {
+      await ctx.runAction(internal.support.actions.handleIssue, {
+        channel: event.channel,
+        ts: event.ts,
+        user: event.user,
+        text: event.text ?? "",
+        fileIds: (event.files ?? []).map((f: any) => f.id).filter(Boolean),
+      });
+      return;
+    }
     const isUserDm =
       event.type === "message" && event.channel_type === "im" && !event.bot_id && event.user && (!event.subtype || event.subtype === "file_share");
     if (isUserDm && agentEnabled()) {

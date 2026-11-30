@@ -17,8 +17,8 @@
         "command": "/hfc",
         "description": "Visits, approvals and admin tools",
         "should_escape": true,
-        "usage_hint": "help | visits | approvals | whoami",
-        "url": "https://determined-anaconda-26.convex.site/slack/commands"
+        "url": "https://determined-anaconda-26.convex.site/slack/commands",
+        "usage_hint": "help | visits | approvals | whoami"
       }
     ]
   },
@@ -50,7 +50,8 @@
       "bot_events": [
         "message.channels",
         "app_home_opened",
-        "message.im"
+        "message.im",
+        "message.groups"
       ],
       "request_url": "https://determined-anaconda-26.convex.site/slack/events"
     },

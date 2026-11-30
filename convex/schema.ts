@@ -148,6 +148,44 @@ export default defineSchema({
 
   kv: defineTable({ key: v.string(), value: v.any(), updatedAt: v.number() }).index("by_key", ["key"]),
 
+  // Production support: issues partners post in the support channels, and the
+  // knowledge base of fixes that grows from every resolved ticket.
+  supportTickets: defineTable({
+    number: v.number(),
+    channel: v.string(),
+    ts: v.string(),
+    reporterSlackId: v.string(),
+    lob: v.string(),
+    text: v.string(),
+    fileIds: v.array(v.string()),
+    status: v.union(v.literal("suggested"), v.literal("open"), v.literal("owned"), v.literal("resolved")),
+    resolvedBy: v.optional(v.union(v.literal("knowledge_base"), v.literal("team"))),
+    kbId: v.optional(v.id("kbArticles")),
+    ownerSlackId: v.optional(v.string()),
+    teamChannel: v.optional(v.string()),
+    teamTs: v.optional(v.string()),
+    caseId: v.optional(v.string()),
+    caseUrl: v.optional(v.string()),
+    rootCause: v.optional(v.string()),
+    resolution: v.optional(v.string()),
+    createdAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+  })
+    .index("by_message", ["channel", "ts"])
+    .index("by_status", ["status"]),
+
+  kbArticles: defineTable({
+    title: v.string(),
+    symptoms: v.string(),
+    fix: v.string(),
+    lob: v.optional(v.string()),
+    keywords: v.array(v.string()),
+    timesUsed: v.number(),
+    source: v.union(v.literal("seed"), v.literal("ticket")),
+    ticketNumber: v.optional(v.number()),
+    updatedAt: v.number(),
+  }),
+
   audit: defineTable({
     at: v.number(),
     actorSlackId: v.optional(v.string()),
